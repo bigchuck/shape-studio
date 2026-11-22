@@ -52,20 +52,34 @@ def next_run_id(log_path):
     return f"r{highest + 1:04d}"
 
 
+# Edited as part of the work and copied into every run record, so changes here
+# don't make the code dirty
+DATA_DIRS = ('scripts', 'templates')
+
+
 def git_info():
-    """Short commit and dirty flag of the project repo, or None if git is unavailable"""
+    """Short commit, and whether the code had uncommitted changes, or None if git is unavailable
+
+    dirty ignores DATA_DIRS: the run record already holds the executable and
+    templates as they were. dirty_files lists the changed code files.
+    """
     try:
         commit = subprocess.run(
             ['git', 'rev-parse', '--short', 'HEAD'], cwd=PROJECT_ROOT,
             capture_output=True, text=True, timeout=5, check=True
         ).stdout.strip()
         status = subprocess.run(
-            ['git', 'status', '--porcelain'], cwd=PROJECT_ROOT,
-            capture_output=True, text=True, timeout=5, check=True
+            ['git', 'status', '--porcelain', '--', '.']
+            + [f':(exclude){d}' for d in DATA_DIRS],
+            cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=5, check=True
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return None
-    return {'commit': commit, 'dirty': bool(status.strip())}
+    files = [line[3:] for line in status.splitlines() if line.strip()]
+    info = {'commit': commit, 'dirty': bool(files)}
+    if files:
+        info['dirty_files'] = files
+    return info
 
 
 def set_note(log_path, run_id, note):

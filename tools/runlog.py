@@ -351,6 +351,9 @@ def cmd_show(runs, run_id=None, image=None, show_hidden=False, full=False, **_):
         f"  git      {_git_label(run)}",
         f"  images   {len(images)} ({_image_range(run)})" + (f", {failed} failed" if failed else ''),
     ]
+    dirty_files = (run.get('git') or {}).get('dirty_files')
+    if dirty_files:
+        lines.insert(4, f"  changed  {', '.join(dirty_files)}")
     if run.get('note'):
         lines.append(f"  note     {run['note']}")
 
@@ -605,7 +608,8 @@ def _report_card(runs, run, image_data):
     parts = [f'<article class="card" id="{_h(rid)}">', '<div class="card-head">',
              f'<span class="run-id">{_h(rid)}</span>',
              f'<span class="muted">{_h(run.get("time", "").replace("T", " "))}</span>',
-             f'<span class="muted">git <code>{_h(_git_label(run))}</code></span>',
+             f'<span class="muted" title="{_h(", ".join((run.get("git") or {}).get("dirty_files", [])))}">'
+             f'git <code>{_h(_git_label(run))}</code></span>',
              f'<span class="muted">{len(images)} images ({_h(_image_range(run))})'
              + (f', <span style="color:var(--warn)">{failed} failed</span>' if failed else '') + '</span>',
              '</div>']

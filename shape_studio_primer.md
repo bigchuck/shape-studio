@@ -820,6 +820,7 @@ NOTE slant 45 looks better     # note on the last run
 - `LOG` and `NOTE` use the log of your last BATCH; `-d sa226` picks another output folder.
 - `ops` strings are compared op by op (`ops[sawtooth]`), and `".4"`, `"0.4"` and `0.4` count as the same value.
 - Keys disabled with `_` are hidden unless you add `--all`.
+- `git 9e38add*` is the commit the run was made on. The `*` means the code had uncommitted changes, and `LOG SHOW` lists which files. Changes in `scripts/` and `templates/` don't count, because the log already keeps a copy of the executable and templates.
 - A randomized param shows as `~ min..max`. If `params` also sets it, `LOG SHOW` warns that the draw is ignored.
 - Outside the app: `python tools/runlog.py list|show|diff|varying|report ...` with the same arguments.
 - In the report, click a thumbnail to open the image viewer. **Prev / Next** (or the ← → keys) step through the visible images, and **Copy** copies that image's `REGEN` line.
