@@ -280,11 +280,12 @@ HELP = {
     'STORE': {
         'synopsis': 'Save a shape to the project store, global library, or interface',
         'usage': (
-            "STORE [GLOBAL] <shape>\n"
+            "STORE [GLOBAL] [<dir>/]<shape>\n"
             "STORE POINTS <shape> [w h]\n"
             "\n"
             "  GLOBAL   Save to global library instead of project store\n"
             "  POINTS   Export point list only to the interface directory\n"
+            "  dir      Optional store subdirectory (created if needed)\n"
             "  shape    Shape name to persist\n"
             "  w h      Source frame dimensions in pixels (default 768 768)\n"
             "\n"
@@ -296,6 +297,7 @@ HELP = {
             "\n"
             "Examples:\n"
             "  STORE tri\n"
+            "  STORE sa227/tri     (-> shapes/sa227/tri.json)\n"
             "  STORE GLOBAL tri\n"
             "  STORE POINTS tri\n"
             "  STORE POINTS tri 1017 1515"

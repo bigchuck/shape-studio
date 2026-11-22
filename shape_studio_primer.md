@@ -250,7 +250,8 @@ STORE saves a shape as a JSON file on disk. It persists across sessions.
 
 ```
 STORE <name>           # save to project store (shapes/ directory)
-STORE GLOBAL <name>    # save to global library
+STORE sa227/<name>     # save to shapes/sa227/<name>.json (directory created)
+STORE GLOBAL <name>    # save to global library (~/.shapestudio/shapes)
 
 LOAD <name>            # load onto active canvas (project store searched first, then global)
 LOAD <name> AS <new>   # ... and call it <new> on the canvas
@@ -925,7 +926,7 @@ STASH   <name>
 UNSTASH [MOVE] <name>
 
 # Store (on disk)
-STORE [GLOBAL] <name>
+STORE [GLOBAL] [<dir>/]<name>
 LOAD  <name> [AS <new>]
 REGEN <output path> [AS <new>]   # rebuild a BATCH image's shapes from runs.jsonl
 

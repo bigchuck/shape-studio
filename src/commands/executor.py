@@ -54,7 +54,7 @@ class CommandExecutor:
 
         # Persistence directories
         self.project_store_dir = Path(config.paths.shapes)
-        self.global_store_dir = config.paths.global_library
+        self.global_store_dir = Path(config.paths.global_library).expanduser()
         self.projects_dir = Path(config.paths.projects)
         self.scripts_dir = Path(config.paths.scripts)
         self.interface_dir = Path(config.paths.interface)
@@ -854,9 +854,20 @@ class CommandExecutor:
     
     def _execute_store(self, cmd_dict, command_text):
         """Execute STORE command - save shape to object store"""
-        shape_name = cmd_dict['name']
         scope = cmd_dict['scope']
-        
+
+        # Optional store subdirectory: STORE sa227/tri stores shape 'tri'
+        # to <store>/sa227/tri.json (mirrors LOAD's path convention)
+        parts = [p for p in re.split(r'[\\/]', cmd_dict['name']) if p]
+        if not parts:
+            raise ValueError("STORE requires a shape name")
+        if '..' in parts or re.match(r'^([\\/]|[A-Za-z]:)', cmd_dict['name']):
+            raise ValueError("STORE path must be relative and may not contain '..'")
+        shape_name = parts[-1]
+        subdir = Path(*parts[:-1]) if len(parts) > 1 else Path()
+        if subdir.parts and scope == 'points':
+            raise ValueError("STORE POINTS does not take a directory")
+
         # Find shape in WIP, MAIN, or stash
         shape = None
         if shape_name in self.wip_shapes:
@@ -879,9 +890,9 @@ class CommandExecutor:
         
         # Determine save directory
         if scope == 'global':
-            save_dir = self.global_store_dir
+            save_dir = self.global_store_dir / subdir
         else:
-            save_dir = self.project_store_dir
+            save_dir = self.project_store_dir / subdir
         
         # Save to file
         if self._batch_index is not None:
