@@ -64,6 +64,7 @@ class CommandParser:
             'COMPOSE': self._parse_compose,
             'REFLECT': self._parse_reflect,
             'REPLAY': self._parse_replay,
+            'REGEN': self._parse_regen,
             'HIGH':   self._parse_high,
             'IMPORT': self._parse_import,
             'HOLLOW': self._parse_hollow,
@@ -578,19 +579,39 @@ class CommandParser:
             'scope': scope
         }
         
+    def _parse_as_name(self, parts, usage):
+        """Parse '<cmd> <path> [AS <name>]'; return (path, as_name or None)"""
+        if len(parts) == 2:
+            return parts[1], None
+        if len(parts) == 4 and parts[2].upper() == 'AS':
+            return parts[1], parts[3]
+        raise ValueError(f"Usage: {usage}")
+
     def _parse_load(self, parts):
-        """Parse LOAD command: LOAD <shape>
-        
+        """Parse LOAD command: LOAD <shape> [AS <name>]
+
         Searches project store first, then global library
         """
         if len(parts) < 2:
-            raise MissingParamsError("LOAD requires: LOAD <shape>")
-        
-        shape_name = parts[1]
-        
+            raise MissingParamsError("LOAD requires: LOAD <shape> [AS <name>]")
+
+        shape_name, as_name = self._parse_as_name(parts, "LOAD <shape> [AS <name>]")
+
         return {
             'command': 'LOAD',
-            'name': shape_name
+            'name': shape_name,
+            'as_name': as_name,
+        }
+
+    def _parse_regen(self, parts):
+        """Parse REGEN command: REGEN <output path> [AS <name>]"""
+        if len(parts) < 2:
+            raise MissingParamsError("REGEN requires: REGEN <output path> [AS <name>]")
+        path, as_name = self._parse_as_name(parts, "REGEN <output path> [AS <name>]")
+        return {
+            'command': 'REGEN',
+            'path': path,
+            'as_name': as_name,
         }
         
     def _parse_import(self, parts):

@@ -304,14 +304,18 @@ HELP = {
     'LOAD': {
         'synopsis': 'Load a shape from the project store or global library',
         'usage': (
-            "LOAD <shape>\n"
+            "LOAD <shape> [AS <name>]\n"
             "\n"
-            "  shape   Shape name to load (project store searched first)\n"
+            "  shape   Shape to load, a path under shapes/ (project store\n"
+            "          searched first, then the global library)\n"
+            "  name    Name on the canvas (default: last part of the path)\n"
             "\n"
             "Name collisions are resolved automatically with a suffix.\n"
             "\n"
-            "Example:\n"
-            "  LOAD tri"
+            "Examples:\n"
+            "  LOAD tri\n"
+            "  LOAD sa227/LCH/run3_0043            (named run3_0043)\n"
+            "  LOAD sa227/LCH/run3_0043 AS 3-43"
         ),
     },
     'IMPORT': {
@@ -498,6 +502,33 @@ HELP = {
             "  LOG SHOW r12 --image 0105\n"
             "  LOG VARYING --exec gen226_lean_one\n"
             "  LOG REPORT -d sa226"
+        ),
+    },
+    'REGEN': {
+        'synopsis': 'Rebuild the shapes of a BATCH image from its run log',
+        'usage': (
+            "REGEN <path> [AS <name>]\n"
+            "\n"
+            "  path   The image's PNG path under output/, without .png\n"
+            "  name   Name on the canvas (default: last part of the path)\n"
+            "\n"
+            "Finds the image in runs.jsonl in that output folder and reruns it\n"
+            "exactly as BATCH did: the executable and templates as logged (not\n"
+            "the current script), the image's seed, draws and commands. For\n"
+            "images batched without STORE.\n"
+            "\n"
+            "The result is checked against the logged draws and commands and\n"
+            "the saved PNG. If they differ (e.g. the generator code changed)\n"
+            "you get a WARNING, but the shapes are still placed.\n"
+            "\n"
+            "Shapes go on the active canvas; several shapes get name, name_1, ...\n"
+            "STORE the shape to keep it. The run log report's image viewer has\n"
+            "a Copy button for the REGEN line.\n"
+            "\n"
+            "Examples:\n"
+            "  REGEN sa227/LCH/run1_0057\n"
+            "  REGEN sa227/LCH/run1_0057 AS 1-57\n"
+            "  STORE 1-57"
         ),
     },
     'NOTE': {

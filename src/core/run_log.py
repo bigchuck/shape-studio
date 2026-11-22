@@ -33,6 +33,15 @@ def read_runs(log_path):
     return runs
 
 
+def find_image(log_path, png_name):
+    """Return (run, image, matches) for the latest image saved as png_name, or (None, None, 0)"""
+    found = [(run, image) for run in read_runs(log_path)
+             for image in run.get('images', []) if image.get('png') == png_name]
+    if not found:
+        return None, None, 0
+    return found[-1][0], found[-1][1], len(found)
+
+
 def next_run_id(log_path):
     """Next sequential id (r0001, r0002, ...) for this log"""
     highest = 0

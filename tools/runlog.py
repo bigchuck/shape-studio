@@ -507,25 +507,69 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .viewer img { width: 100%; background: #fff; border-radius: 6px; }
 .viewer pre { white-space: pre-wrap; word-break: break-all; margin: 8px 0 0; font-size: 12px;
   font-family: ui-monospace, Consolas, monospace; }
-.viewer-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.viewer-head { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.viewer-head .nav { display: flex; gap: 6px; align-items: center; }
+.viewer-head .nav .v-pos { margin-right: 4px; font-size: 12px; }
+button:disabled { opacity: .4; cursor: default; }
+.regen { display: flex; gap: 8px; align-items: flex-start; }
+.regen pre { flex: 1; min-width: 0; margin: 8px 0 0; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
+.regen .copy { margin-top: 8px; white-space: nowrap; }
 @media (max-width: 720px) { .viewer { grid-template-columns: 1fr; } }
 """
 
 REPORT_JS = """
 const data = JSON.parse(document.getElementById('image-data').textContent);
 const dlg = document.getElementById('viewer');
-document.addEventListener('click', e => {
-  const t = e.target.closest('.thumb[data-key]');
-  if (!t) return;
-  const d = data[t.dataset.key];
+// Thumbnails PREV/NEXT steps through: the visible ones, in page order
+const visibleThumbs = () => [...document.querySelectorAll('section:not([hidden]) .thumb[data-key]')];
+let current = null;
+function show(thumb) {
+  current = thumb;
+  const d = data[thumb.dataset.key];
   dlg.querySelector('.v-title').textContent = d.title;
   dlg.querySelector('img').src = d.png;
+  dlg.querySelector('.v-regen').textContent = d.regen;
+  dlg.querySelector('.copy').textContent = 'Copy';
   dlg.querySelector('.v-seed').textContent = d.seed;
   dlg.querySelector('.v-draws').textContent = d.draws;
   dlg.querySelector('.v-cmds').textContent = d.commands;
+  const list = visibleThumbs(), i = list.indexOf(thumb);
+  dlg.querySelector('.v-pos').textContent = `${i + 1} / ${list.length}`;
+  dlg.querySelector('.prev').disabled = i <= 0;
+  dlg.querySelector('.next').disabled = i >= list.length - 1;
+}
+function step(delta) {
+  const list = visibleThumbs(), i = list.indexOf(current) + delta;
+  if (i >= 0 && i < list.length) show(list[i]);
+}
+async function copyRegen() {
+  const text = dlg.querySelector('.v-regen').textContent, btn = dlg.querySelector('.copy');
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (err) {
+    // file:// pages may not get the clipboard API; fall back to a selection copy
+    const ta = document.createElement('textarea');
+    ta.value = text; dlg.appendChild(ta); ta.select();
+    document.execCommand('copy'); ta.remove();
+  }
+  btn.textContent = 'Copied';
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('.thumb[data-key]');
+  if (!t) return;
+  show(t);
   dlg.showModal();
 });
-dlg.addEventListener('click', e => { if (e.target === dlg || e.target.matches('.close')) dlg.close(); });
+dlg.addEventListener('click', e => {
+  if (e.target === dlg || e.target.matches('.close')) dlg.close();
+  else if (e.target.matches('.prev')) step(-1);
+  else if (e.target.matches('.next')) step(1);
+  else if (e.target.matches('.copy')) copyRegen();
+});
+dlg.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') { step(-1); e.preventDefault(); }
+  else if (e.key === 'ArrowRight') { step(1); e.preventDefault(); }
+});
 const filter = document.getElementById('exec-filter');
 filter.addEventListener('change', () => {
   document.querySelectorAll('section[data-exec]').forEach(s => {
@@ -590,8 +634,10 @@ def _report_card(runs, run, image_data):
             continue
         key = f"{rid}:{img['index']}"
         commands = [display(c) for step in img.get('steps') or [] for c in step['commands']]
+        regen_path = (Path(run.get('prefix', '')).parent / Path(img['png']).stem).as_posix()
         image_data[key] = {
             'title': f"{rid}  {img['png']}", 'png': img['png'], 'seed': str(img['seed']),
+            'regen': f"REGEN {regen_path}",
             'draws': json.dumps(img.get('draws', {})), 'commands': '\n\n'.join(commands),
         }
         parts.append(f'<button class="thumb" data-key="{_h(key)}" title="{_h(img["png"])}">'
@@ -679,9 +725,14 @@ def cmd_report(runs, exec_name=None, last=None, show_hidden=False, out=None, log
 {''.join(sections)}
 </main>
 <dialog id="viewer"><div class="viewer-head"><strong class="v-title"></strong>
-<button class="close" type="button">Close</button></div>
+<div class="nav"><span class="muted v-pos"></span>
+<button class="prev" type="button" title="Previous image (&larr;)">&lsaquo; Prev</button>
+<button class="next" type="button" title="Next image (&rarr;)">Next &rsaquo;</button>
+<button class="close" type="button">Close</button></div></div>
 <div class="viewer"><img alt=""><div>
-<div class="muted">seed</div><pre class="v-seed"></pre>
+<div class="muted">rebuild in the app</div>
+<div class="regen"><pre class="v-regen"></pre><button class="copy" type="button">Copy</button></div>
+<div class="muted" style="margin-top:10px">seed</div><pre class="v-seed"></pre>
 <div class="muted" style="margin-top:10px">draws</div><pre class="v-draws"></pre>
 <div class="muted" style="margin-top:10px">commands</div><pre class="v-cmds"></pre>
 </div></div></dialog>

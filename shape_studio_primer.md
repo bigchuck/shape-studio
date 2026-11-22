@@ -253,9 +253,10 @@ STORE <name>           # save to project store (shapes/ directory)
 STORE GLOBAL <name>    # save to global library
 
 LOAD <name>            # load onto active canvas (project store searched first, then global)
+LOAD <name> AS <new>   # ... and call it <new> on the canvas
 ```
 
-Name collisions on load are resolved automatically with a suffix.
+`<name>` is a path under `shapes/`, e.g. `LOAD sa227/LCH/run3_0043 AS 3-43`. Without `AS`, the shape is named after the last part of the path (`run3_0043`). Name collisions on load are resolved automatically with a suffix.
 
 ---
 
@@ -821,6 +822,19 @@ NOTE slant 45 looks better     # note on the last run
 - Keys disabled with `_` are hidden unless you add `--all`.
 - A randomized param shows as `~ min..max`. If `params` also sets it, `LOG SHOW` warns that the draw is ignored.
 - Outside the app: `python tools/runlog.py list|show|diff|varying|report ...` with the same arguments.
+- In the report, click a thumbnail to open the image viewer. **Prev / Next** (or the ← → keys) step through the visible images, and **Copy** copies that image's `REGEN` line.
+
+### REGEN — getting back shapes you didn't STORE
+
+```
+REGEN sa227/LCH/run1_0057              # rebuild that image's shapes on the active canvas
+REGEN sa227/LCH/run1_0057 AS 1-57      # ... named 1-57
+STORE 1-57                             # keep it
+```
+
+The path is the PNG's path under `output/`, without `.png`. REGEN reruns that one image exactly as BATCH did, from the run log: the executable and templates as they were then (so later edits to the script don't matter), the image's seed, draws and commands. It then checks the result against the logged draws and commands and the saved PNG, and says `Exact match`. If something differs, for example because the generator code has changed since, you get a `WARNING` but still see what was generated.
+
+Pasting the PROC line from the log doesn't do this: most of a shape comes from random choices inside PROC, and those depend on where the image's random sequence had got to.
 
 ---
 
@@ -911,7 +925,8 @@ UNSTASH [MOVE] <name>
 
 # Store (on disk)
 STORE [GLOBAL] <name>
-LOAD  <name>
+LOAD  <name> [AS <new>]
+REGEN <output path> [AS <new>]   # rebuild a BATCH image's shapes from runs.jsonl
 
 # Saving
 SAVE <filename>                  # MAIN canvas → output/ as PNG

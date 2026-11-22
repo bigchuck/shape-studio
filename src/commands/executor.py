@@ -4,6 +4,7 @@ Adds RUN and BATCH commands for script execution and dataset generation
 Plus PROC system for procedural generation
 """
 import os
+import re
 import json
 import copy
 import random
@@ -135,6 +136,7 @@ class CommandExecutor:
             'COMPOSE': self._execute_compose,
             'REFLECT': self._execute_reflect,
             'REPLAY': self._execute_replay,
+            'REGEN':  self._execute_regen,
             'HIGH':   self._execute_high,
             'IMPORT': self._execute_import,
             'HOLLOW': self._execute_hollow,
@@ -972,23 +974,30 @@ class CommandExecutor:
             shape_data = json.load(f)
 
         if 'composition_id' in shape_data:
+            if cmd_dict.get('as_name'):
+                raise ValueError("LOAD ... AS is not supported for compositions")
             return self._load_composition(shape_data, command_text)
 
         shape = self._deserialize_shape(shape_data)
         shape.add_history('LOAD', command_text)
-        
-        # Resolve name collision; set canonical_name
-        storage_name = self._resolve_collision(shape_name, shapes)
-        shape.canonical_name = shape_name
-        if storage_name != shape_name:
-            shape.name = storage_name
-            self._log_collision(shape_name, storage_name, self.active_canvas_name)
-        
-        # Add to active canvas
+
+        # Name on the canvas: AS name, else the last part of the store path
+        name = cmd_dict.get('as_name') or re.split(r'[\\/]', shape_name)[-1]
+        storage_name = self._add_named_shape(shape, name, shapes)
+
+        named = f" as '{storage_name}'" if storage_name != shape_name else ''
+        return f"Loaded '{shape_name}'{named} from {source} to {self.active_canvas_name}"
+
+    def _add_named_shape(self, shape, name, shapes):
+        """Add shape to the active canvas as name (collision-suffixed); return storage name"""
+        storage_name = self._resolve_collision(name, shapes)
+        shape.canonical_name = name
+        shape.name = storage_name
+        if storage_name != name:
+            self._log_collision(name, storage_name, self.active_canvas_name)
         self.active_canvas.add_shape(shape)
         shapes[storage_name] = shape
-        
-        return f"Loaded '{shape_name}' from {source} to {self.active_canvas_name}"
+        return storage_name
     
     def _execute_import(self, cmd_dict, command_text):
         """Execute IMPORT command - build a Polygon from an interface point list.
@@ -1598,6 +1607,107 @@ class CommandExecutor:
             return f"(not logged: {e})"
         self._last_run_log = log_path
         return run_id
+
+    def _execute_regen(self, cmd_dict, command_text):
+        """REGEN <output path> [AS <name>] - rebuild a BATCH image's shapes from its run log.
+
+        Looks up the image in <output>/<folder>/runs.jsonl, then reruns it exactly
+        as BATCH did: the logged executable and templates (not the current script),
+        the image seed, the draws, the commands. It runs on a private executor so
+        the template's shape names can't clash with shapes on the canvas. The
+        result is checked against the logged draws and commands and the saved PNG;
+        a mismatch is reported but the shapes are still placed.
+        """
+        import tempfile
+        from src.core.canvas import Canvas
+        from PIL import Image, ImageChops
+
+        rel = Path(re.sub(r'\.png$', '', cmd_dict['path'], flags=re.IGNORECASE))
+        png_name = rel.name + '.png'
+        output_dir = Path(config.paths.output) / rel.parent
+        log_path = output_dir / run_log.LOG_NAME
+        if not log_path.exists():
+            raise ValueError(f"REGEN: no run log at {log_path}")
+        run, image, matches = run_log.find_image(log_path, png_name)
+        if image is None:
+            raise ValueError(f"REGEN: {png_name} not found in {log_path}")
+
+        exec_name, executable = run['executable'], run['exec_spec']
+        try:
+            target = self.parser.parse(run.get('command') or '').get('target_canvas', 'MAIN')
+        except Exception:
+            target = 'MAIN'
+
+        # Private executor: same code, logged templates, empty canvases
+        sub = CommandExecutor(Canvas(), Canvas())
+        sub.template_library.templates.update(run.get('templates') or {})
+        if target != sub.active_canvas_name:
+            sub.execute(f"SWITCH {target}")
+        sub.template_executor.trace = []
+
+        # Same sequence as one BATCH iteration; leave the session's random stream as it was
+        state = random.getstate()
+        try:
+            random.seed(image['seed'])
+            draws = sub.template_executor.generate_randomization(executable)
+            sub._batch_index = f"{image['index']:04d}"
+            sub._current_exec_name = exec_name
+            sub._current_output_prefix = run.get('prefix')
+            if executable.get('source_shape'):
+                sub.template_executor._load_source_shape(executable['source_shape'])
+            sub.template_executor._execute_one(
+                exec_name, executable, run.get('global_params', {}), True, draws)
+        finally:
+            random.setstate(state)
+
+        # Check against the log and the saved PNG
+        def as_logged(value):
+            return json.loads(json.dumps(value, default=str))
+        problems = []
+        if matches > 1:
+            problems.append(f"{png_name} appears {matches} times in the log; used the latest ({run['run']})")
+        if as_logged(draws) != image.get('draws'):
+            problems.append("draws differ from the log")
+        logged_cmds = [c for step in image.get('steps') or [] for c in step['commands']]
+        new_cmds = [c for step in sub.template_executor.trace for c in step['commands']]
+        if as_logged(new_cmds) != logged_cmds:
+            problems.append("resolved commands differ from the log")
+        original_png = output_dir / png_name
+        if not original_png.exists():
+            problems.append(f"saved PNG {original_png} not found, image not compared")
+        else:
+            save_canvas = sub.wip_canvas if target == 'WIP' else sub.main_canvas
+            fd, tmp = tempfile.mkstemp(suffix='.png')
+            os.close(fd)
+            try:
+                save_canvas.save(tmp)
+                with Image.open(original_png) as a, Image.open(tmp) as b:
+                    a, b = a.convert('RGB'), b.convert('RGB')
+                    if a.size != b.size or ImageChops.difference(a, b).getbbox() is not None:
+                        problems.append("image differs from the saved PNG")
+            finally:
+                os.remove(tmp)
+
+        # Copy the shapes onto the active canvas, first under the name, the rest suffixed
+        new_shapes = list((sub.wip_shapes if target == 'WIP' else sub.main_shapes).values())
+        if not new_shapes:
+            raise ValueError(f"REGEN: {run['run']} image {png_name} produced no shapes")
+        name = cmd_dict.get('as_name') or rel.name
+        shapes = self.get_active_shapes()
+        placed = []
+        for made in new_shapes:
+            shape = self._deserialize_shape(sub._serialize_shape(made))
+            shape.add_history('REGEN', command_text)
+            placed.append(self._add_named_shape(shape, name, shapes))
+
+        lines = [f"Regenerated {rel.as_posix()} ({run['run']}, seed {image['seed']}) "
+                 f"as {', '.join(repr(p) for p in placed)} on {self.active_canvas_name}"]
+        if problems:
+            lines.append("WARNING: not an exact match to the batch image:")
+            lines.extend(f"  - {p}" for p in problems)
+        else:
+            lines.append("Exact match: draws, commands and image")
+        return '\n'.join(lines)
 
     def _execute_log(self, cmd_dict, command_text):
         """Execute LOG command - run log analysis (tools/runlog.py) into the log panel"""
