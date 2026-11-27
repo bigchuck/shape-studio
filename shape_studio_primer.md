@@ -6,7 +6,7 @@
 
 ## What It Is
 
-Shape Studio is a Python/Tkinter desktop application for generating and exploring procedurally created polygon shapes. The current primary use is producing interesting forms that serve as inspiration for painting composition. It runs entirely by typing commands — there is no mouse drawing.
+Shape Studio is a Python/Tkinter desktop application for generating and exploring procedurally created polygon shapes. The current primary use is producing interesting forms that serve as inspiration for painting composition. It runs by typing commands; existing shapes can also be moved, scaled, rotated, mirrored and deformed with the mouse (see **Mouse & Keyboard Manipulation**), which generates the same commands. There is no freehand drawing.
 
 The canvas is **768×768 pixels**. Output PNGs are 768×768.
 
@@ -163,6 +163,61 @@ RESIZE [<name>] <xfactor> [yfactor] # per-axis scale; omit y for uniform
 ```
 
 > **Group restriction:** if a shape is a member of a group, transforms must be applied to the group, not the individual shape. EXTRACT the shape first if you need to transform it independently.
+
+---
+
+## Mouse & Keyboard Manipulation
+
+Shapes on the active canvas can be manipulated directly. Every gesture runs an ordinary command — `MOVE`, `SCALE`, `RESIZE`, `ROTATE`, `REFLECT`, `DEFORM` or `DELETE` — which appears in the command log and in ↑/↓ history exactly as if you had typed it, so interactive work can be copied into scripts. While you drag, an orange outline previews the result and the status bar shows the command that will run; nothing changes until you release the mouse.
+
+The right-hand end of the status bar always lists what you can do with the current selection (for example `3 shapes, not grouped — G to group them …`), and adds *(click the canvas for keys)* when the keyboard is still in the command box. The **Keys** button above the canvas prints `HELP MOUSE` to the log.
+
+| Mouse | Does |
+|-------|------|
+| click | select the topmost shape (clicking a group member selects the whole group) |
+| shift+click | group a shape with the selection (see below) |
+| alt+click | select the next shape underneath (for stacked shapes) |
+| drag empty area | box-select shapes wholly inside the box (a loose set, not grouped) |
+| drag a shape | `MOVE` the selection (one command per selected shape or group) |
+| corner handle | `SCALE` about the centroid; with shift, free `RESIZE` |
+| side handle | `RESIZE` along one axis |
+| round handle above | `ROTATE`; with shift, 15° steps |
+
+| Key (canvas focused) | Does |
+|-----|------|
+| arrows / shift+arrows | nudge 1 / 10 px — a run of nudges becomes one `MOVE` |
+| R / shift+R | `ROTATE` +15° / −15° |
+| H / V | mirror left-right / top-bottom (`REFLECT AXIS=vertical` / `AXIS=horizontal`, polygons only) |
+| D | toggle **DEFORM handles** for one polygon: a purple box on its principal axes. Drag an end handle to stretch along that axis, a corner to change both → `DEFORM <name> AXIS=major ALONG=a ACROSS=b` |
+| G | `GROUP` a box-selected (loose) set |
+| U | `UNGROUP` the selected group |
+| Del | `DELETE` the selection — a group goes with its members |
+| ctrl+A / Esc | select all / clear selection |
+| ctrl+Z / ctrl+Y | undo / redo |
+| any other key | jumps to the command prompt |
+
+Scaling and rotating pivot on the shape's centroid, just like the typed commands. Generated commands always name the shape, so WORKWITH isn't involved.
+
+### Groups with the mouse
+
+Shift+click is the group constructor. These are ordinary groups: they stay until you ungroup them, so you can build several, and deselecting changes nothing.
+
+| You do | Runs |
+|--------|------|
+| click `a`, shift+click `b` | `GROUP grp1 a b` |
+| with `grp1` selected, shift+click `c` | `UNGROUP grp1` then `GROUP grp1 a b c` (same name) |
+| with `grp1` selected, shift+click member `b` | `EXTRACT b FROM grp1` (the group dissolves if one member would remain) |
+| U on a selected group | `UNGROUP grp1` — the members stay selected as a loose set |
+| G on a box-selected set | `GROUP grp2 ...` |
+| Del on a selected group | `UNGROUP grp1`, then `DELETE` each member |
+
+Clicking any member selects its whole group. A selected group scales and rotates about its common centre; H/V mirror each polygon in it in place. To nest a group inside a new one, select the plain shape first and shift+click the group. `RENAME grp1 <name>` gives it a proper name.
+
+A box selection that isn't grouped is **loose**: it moves, nudges, rotates and mirrors shape by shape (one undo step) and has no scale/rotate handles — press G to group it first. A group that was LOADed as one piece can be moved and transformed but not edited member by member.
+
+### UNDO / REDO
+
+`UNDO` (ctrl+Z) restores the shapes on both canvases and the stash to how they were before the last command that changed them; `REDO` (ctrl+Y) re-applies it. A multi-shape drag is one step; up to 50 steps are kept. They work for typed commands too, but only for shapes — files already written by `SAVE`, `STORE` or `BATCH` stay, and the active canvas isn't switched back. Interactive only; not for scripts.
 
 ---
 

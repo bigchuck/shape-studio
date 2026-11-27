@@ -3,11 +3,14 @@ Shape Studio UI Interface - Phase 4
 Three-panel layout with help browser (fixed sash positioning)
 """
 import json
+import traceback
 import tkinter as tk
 from tkinter import ttk, scrolledtext
 from PIL import Image, ImageTk
 from src.config import config
 from src.commands.parser import MissingParamsError
+from src.ui.manipulator import CanvasManipulator
+from src.ui.undo import UndoStack
 
 class ShapeStudioUI:
     """Main UI for Shape Studio with help browser"""
@@ -152,6 +155,14 @@ class ShapeStudioUI:
         )
         self.zoom_reset_btn.pack(side=tk.LEFT, padx=2)
 
+        tk.Label(control_frame, text="  ").pack(side=tk.LEFT)
+
+        self.keys_btn = tk.Button(
+            control_frame, text="Keys", command=self._show_keys_help,
+            font=('Arial', 9), width=6
+        )
+        self.keys_btn.pack(side=tk.LEFT, padx=2)
+
         # Canvas display
         canvas_frame = tk.Frame(middle_frame, bg='gray')
         canvas_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
@@ -170,7 +181,15 @@ class ShapeStudioUI:
         
         v_scrollbar.config(command=self.canvas_widget.yview)
         h_scrollbar.config(command=self.canvas_widget.xview)
-        
+
+        # Interactive manipulation (mouse/keys -> commands) and undo
+        self.manipulator = CanvasManipulator(self)
+        self.undo_stack = UndoStack(self.executor)
+        for seq in ('<Control-z>', '<Control-Z>'):
+            self.root.bind(seq, lambda e: self._undo_redo('UNDO') or 'break')
+        for seq in ('<Control-y>', '<Control-Y>'):
+            self.root.bind(seq, lambda e: self._undo_redo('REDO') or 'break')
+
         # Add panels to main pane
         self.main_pane.add(left_frame, minsize=700, width=700)
         self.main_pane.add(middle_frame, minsize=800)
@@ -185,6 +204,11 @@ class ShapeStudioUI:
             anchor=tk.W
         )
         self.status_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        # What can be done with the current canvas selection (manipulator)
+        self.hint_label = tk.Label(status_frame, text="", anchor=tk.E, fg='#1a4f8a')
+        self.hint_label.pack(side=tk.RIGHT, padx=(10, 5))
+        self.manipulator.update_hint()
         
         # Focus on command input
         self.command_input.focus()
@@ -309,14 +333,17 @@ class ShapeStudioUI:
         command = self.command_input.get().strip()
         if not command:
             return
-        
-        # Add to history
-        if not self.command_history or self.command_history[-1] != command:
-            self.command_history.append(command)
-            history_max = getattr(config.ui, 'history_max', 50)
-            if len(self.command_history) > history_max:
-                self.command_history = self.command_history[-history_max:]
-            self._save_command_history()
+
+        # Pending arrow-key nudges run first so the order stays true
+        self.manipulator.flush_nudge()
+
+        # UNDO / REDO are handled by the UI, not the executor
+        if command.upper() in ('UNDO', 'REDO'):
+            self.command_input.delete(0, tk.END)
+            self._undo_redo(command.upper())
+            return
+
+        self._add_to_history(command)
 
         # If we executed from mid-history, position to next entry forward.
         # Otherwise reset to bottom.
@@ -325,10 +352,10 @@ class ShapeStudioUI:
         else:
             self.history_index = -1
         self.command_counter += 1
-        
+
         # Log command
         self._log_command(f"[{self.command_counter}] {command}")
-        
+
         # Clear input
         self.command_input.delete(0, tk.END)
 
@@ -354,6 +381,7 @@ class ShapeStudioUI:
             # Non-NEXT/SKIP/QUIT in replay mode: fall through to normal execute
 
         # Execute
+        before = self.undo_stack.snapshot()
         try:
             result = self.executor.execute(command)
             if result:
@@ -381,7 +409,72 @@ class ShapeStudioUI:
                 pass
             self._log_output(f"    !! {str(e)}")
             self.status_label.config(text=f"Missing params: {cmd_name}")
-            
+        except Exception as e:
+            if not isinstance(e, ValueError):     # user errors don't need a trace
+                traceback.print_exc()
+            self._log_output(f"    !! {e}")
+            self.status_label.config(text=f"Error: {e}")
+            self._update_canvas_display()
+        finally:
+            self.undo_stack.record(before, command)
+
+    def _add_to_history(self, command):
+        """Append to the persisted recall history (no consecutive repeats)"""
+        if not self.command_history or self.command_history[-1] != command:
+            self.command_history.append(command)
+            history_max = getattr(config.ui, 'history_max', 50)
+            if len(self.command_history) > history_max:
+                self.command_history = self.command_history[-history_max:]
+            self._save_command_history()
+
+    def run_generated(self, commands):
+        """Run commands produced by canvas gestures as one undoable step.
+
+        Each command is logged and added to history exactly like a typed
+        one; the run stops at the first error.
+        """
+        if not commands:
+            return
+        before = self.undo_stack.snapshot()
+        for command in commands:
+            self._add_to_history(command)
+            self.command_counter += 1
+            self._log_command(f"[{self.command_counter}] {command}")
+            try:
+                result = self.executor.execute(command)
+                if result:
+                    self._log_output(f"    >> {result}")
+                self.status_label.config(text=f"Command executed: {command}")
+            except Exception as e:
+                self._log_output(f"    !! {e}")
+                self.status_label.config(text=f"Error: {e}")
+                break
+        self.history_index = -1
+        label = commands[0] if len(commands) == 1 else f"{commands[0]} (+{len(commands) - 1})"
+        self.undo_stack.record(before, label)
+        self._update_canvas_indicators()
+        self._update_canvas_display()
+
+    def _show_keys_help(self):
+        """Keys button: print HELP MOUSE to the log"""
+        self.command_counter += 1
+        self._log_command(f"[{self.command_counter}] HELP MOUSE")
+        self.executor.execute("HELP MOUSE")
+
+    def _undo_redo(self, verb):
+        """Undo or redo the last change to the shapes"""
+        self.manipulator.flush_nudge()
+        label = self.undo_stack.do_undo() if verb == 'UNDO' else self.undo_stack.do_redo()
+        self.command_counter += 1
+        self._log_command(f"[{self.command_counter}] {verb}")
+        if label is None:
+            self._log_output(f"    >> Nothing to {verb.lower()}")
+        else:
+            done = 'Undid' if verb == 'UNDO' else 'Redid'
+            self._log_output(f"    >> {done}: {label}")
+        self.status_label.config(text=f"{verb}: {label or 'nothing to ' + verb.lower()}")
+        self._update_canvas_display()
+
     def _log_command(self, text):
         """Add command to log"""
         self.command_log.config(state=tk.NORMAL)
@@ -411,7 +504,8 @@ class ShapeStudioUI:
         self.canvas_widget.delete("all")
         self.canvas_widget.create_image(0, 0, anchor=tk.NW, image=self.photo)
         self.canvas_widget.config(scrollregion=(0, 0, display_img.width, display_img.height))
-        
+        self.manipulator.redraw()
+
     def _zoom_in(self):
         """Increase zoom level"""
         if self.zoom_level < 3.0:  # Max 300%

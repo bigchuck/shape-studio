@@ -62,8 +62,21 @@ class Canvas:
         This rebuilds the canvas to match the executor's registry.
         Use this after deleting/stashing shapes.
         """
-        # Replace our shapes list with values from the dict
-        self.shapes = list(shapes_dict.values())
+        # Replace our shapes list with values from the dict. A group whose
+        # members are all registered on their own is skipped - the members
+        # draw themselves at their own z, and drawing the group too would
+        # paint them twice. Groups whose members aren't registered (LOAD of
+        # a stored group) are kept so they still draw.
+        from src.core.shape import ShapeGroup
+        shapes = list(shapes_dict.values())
+        present = {id(s) for s in shapes}
+
+        def covered(group):
+            leaves = group.get_members(recursive=True)
+            return bool(leaves) and all(id(leaf) in present for leaf in leaves)
+
+        self.shapes = [s for s in shapes
+                       if not (isinstance(s, ShapeGroup) and covered(s))]
         # Redraw everything
         self.redraw()
         

@@ -816,4 +816,79 @@ HELP = {
             "  HELP WORKWITH"
         ),
     },
+    'MOUSE': {
+        'synopsis': 'Move, scale, rotate, mirror and deform shapes with mouse and keys',
+        'usage': (
+            "Canvas gestures run ordinary commands; each one is logged and\n"
+            "kept in history like a typed command. Applies to the active canvas.\n"
+            "The right of the status bar lists what you can do with the current\n"
+            "selection; the Keys button above the canvas shows this help.\n"
+            "\n"
+            "Mouse:\n"
+            "  click            Select the topmost shape (a group selects whole)\n"
+            "  shift+click      Group a shape with the selection (see Groups)\n"
+            "  alt+click        Select the next shape underneath\n"
+            "  drag empty area  Box-select shapes wholly inside the box (loose)\n"
+            "  drag a shape     MOVE the selection\n"
+            "  corner handle    SCALE about the centroid (shift: free RESIZE)\n"
+            "  side handle      RESIZE along one axis\n"
+            "  round handle     ROTATE (shift: 15 degree steps)\n"
+            "\n"
+            "Keys (click the canvas first):\n"
+            "  arrows           Nudge 1px (shift: 10px); a run becomes one MOVE\n"
+            "  R / shift+R      ROTATE +15 / -15 degrees\n"
+            "  H / V            Mirror left-right / top-bottom (REFLECT, polygons)\n"
+            "  D                Toggle DEFORM handles (one polygon): a box on the\n"
+            "                   principal axes; drag its ends or corners\n"
+            "  G                GROUP a box-selected (loose) set\n"
+            "  U                UNGROUP the selected group\n"
+            "  Del              DELETE the selection (a group with its members)\n"
+            "  ctrl+A           Select all     Esc  Clear selection\n"
+            "  ctrl+Z / ctrl+Y  UNDO / REDO\n"
+            "  other keys       Go to the command prompt\n"
+            "\n"
+            "Groups (they stay until ungrouped - deselecting changes nothing):\n"
+            "  click a, shift+click b      GROUP grp1 a b\n"
+            "  group selected, shift+click another shape\n"
+            "                              UNGROUP grp1 + GROUP grp1 a b c\n"
+            "  group selected, shift+click a member\n"
+            "                              EXTRACT b FROM grp1\n"
+            "  To nest a group in a new one, select the plain shape first and\n"
+            "  shift+click the group. RENAME grp1 to give it a proper name.\n"
+            "A selected group scales/rotates about its common centre; H/V\n"
+            "mirror each polygon in it in place. A loose box selection moves,\n"
+            "nudges, rotates and mirrors shape by shape and has no handles.\n"
+            "\n"
+            "While dragging, the status bar shows the command that will run;\n"
+            "nothing changes until the mouse is released.\n"
+            "Generated commands always name the shape - WORKWITH is not used."
+        ),
+    },
+    'UNDO': {
+        'synopsis': 'Undo the last change to the shapes (ctrl+Z)',
+        'usage': (
+            "UNDO\n"
+            "\n"
+            "Restores the shapes on both canvases and the stash to how they\n"
+            "were before the last command that changed them. A multi-shape\n"
+            "drag counts as one step. Up to 50 steps.\n"
+            "\n"
+            "Interactive only - not for scripts. Files a command wrote (SAVE,\n"
+            "STORE, BATCH output) are not removed, and the active canvas is not\n"
+            "switched back.\n"
+            "\n"
+            "See also: REDO, HELP MOUSE"
+        ),
+    },
+    'REDO': {
+        'synopsis': 'Re-apply the last undone change (ctrl+Y)',
+        'usage': (
+            "REDO\n"
+            "\n"
+            "Re-applies what the last UNDO took back. Any new change clears\n"
+            "the redo list. Interactive only.\n"
+            "\n"
+            "See also: UNDO"
+        ),
+    },
 }
