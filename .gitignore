@@ -1,9 +1,11 @@
 # Generated output images
 output/
 # project files
-# scripts/
-# templates/
+scripts/
+templates/
 interface/
+# Local helper batch files
+tools/*.bat
 /history.json
 
 # Python
