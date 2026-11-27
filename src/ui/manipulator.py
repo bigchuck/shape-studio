@@ -669,38 +669,35 @@ class CanvasManipulator:
         shapes = self.shapes
         sel = [n for n in self.selection if n in shapes]
         if not sel:
-            return ("Click a shape to select · drag empty space to box-select · "
-                    "Keys button / HELP MOUSE for keys")
+            return "Click a shape to select · drag empty space to box-select · Keys = key list"
 
         if len(sel) > 1:
-            text = (f"{len(sel)} shapes, not grouped — G to group them (needed for "
-                    "scale/rotate) · drag to move · R rotate each · H/V mirror each · "
-                    "Del delete")
+            text = (f"{len(sel)} shapes, not grouped — G to group (needed for "
+                    "scale/rotate) · R rotate each · H/V mirror each · Del")
         elif self.deform_mode:
-            text = (f"DEFORM {sel[0]} — drag a purple handle: ends stretch one axis, "
-                    "corners both · D to leave")
+            text = (f"DEFORM {sel[0]} — drag a purple handle: ends stretch one "
+                    "axis, corners both · D to leave")
         else:
             name = sel[0]
             shape = shapes[name]
             if isinstance(shape, ShapeGroup):
                 count = len(shape.get_members())
-                parts = [f"{name} ({count} shapes) — drag to move",
-                         "handles scale/rotate", "R rotate", "H/V mirror"]
+                parts = [f"{name} ({count} shapes) — handles: scale/rotate",
+                         "R rotate", "H/V mirror"]
                 if self._editable(name):
-                    parts += ["shift+click a shape to add/remove", "U ungroup"]
+                    parts += ["shift+click: add/remove", "U ungroup"]
                 else:
                     parts += ["loaded as one piece"]
-                parts += ["Del delete"]
+                parts += ["Del"]
             elif isinstance(shape, Polygon):
-                parts = [f"{name} — drag to move", "handles scale/rotate", "R rotate",
-                         "H/V mirror", "D deform", "Del delete",
-                         "shift+click a shape to group"]
+                parts = [f"{name} — handles: scale/rotate", "R rotate",
+                         "H/V mirror", "D deform", "Del", "shift+click: group"]
             else:
-                parts = [f"{name} — drag to move", "handles scale/rotate", "R rotate",
-                         "Del delete", "shift+click a shape to group"]
+                parts = [f"{name} — handles: scale/rotate", "R rotate",
+                         "Del", "shift+click: group"]
             text = ' · '.join(parts)
         if not focused:
-            text += "   (click the canvas for keys)"
+            text += " · (click canvas for keys)"
         return text
 
     def update_hint(self):

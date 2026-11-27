@@ -20,7 +20,9 @@ Three panels:
 - **Center** — canvas display
 - **Right** — integrated help browser
 
-Type commands at the bottom prompt. Use **↑ / ↓** to scroll command history (history is persisted across sessions). The **status bar** shows the active canvas and any WORKWITH context currently set.
+The app opens as a normal window, centred and sized to 97% of the screen above the taskbar. **F11** or **Esc** toggles fullscreen. In `config.json` → `ui`, `window_scale` sets the size (0.5–1.0), and `"start_fullscreen": true` brings back the old fullscreen start.
+
+Type commands at the bottom prompt. Use **↑ / ↓** to scroll command history (history is persisted across sessions). The **status box** to the right of the command prompt shows results, the active canvas and any WORKWITH context currently set.
 
 ---
 
@@ -168,9 +170,9 @@ RESIZE [<name>] <xfactor> [yfactor] # per-axis scale; omit y for uniform
 
 ## Mouse & Keyboard Manipulation
 
-Shapes on the active canvas can be manipulated directly. Every gesture runs an ordinary command — `MOVE`, `SCALE`, `RESIZE`, `ROTATE`, `REFLECT`, `DEFORM` or `DELETE` — which appears in the command log and in ↑/↓ history exactly as if you had typed it, so interactive work can be copied into scripts. While you drag, an orange outline previews the result and the status bar shows the command that will run; nothing changes until you release the mouse.
+Shapes on the active canvas can be manipulated directly. Every gesture runs an ordinary command — `MOVE`, `SCALE`, `RESIZE`, `ROTATE`, `REFLECT`, `DEFORM` or `DELETE` — which appears in the command log and in ↑/↓ history exactly as if you had typed it, so interactive work can be copied into scripts. While you drag, an orange outline previews the result and the status box shows the command that will run; nothing changes until you release the mouse.
 
-The right-hand end of the status bar always lists what you can do with the current selection (for example `3 shapes, not grouped — G to group them …`), and adds *(click the canvas for keys)* when the keyboard is still in the command box. The **Keys** button above the canvas prints `HELP MOUSE` to the log.
+The blue hint at the right of the bar above the canvas always lists what you can do with the current selection (for example `3 shapes, not grouped — G to group …`), and adds *(click canvas for keys)* when the keyboard is still in the command box. The **Keys** button above the canvas prints `HELP MOUSE` to the log.
 
 | Mouse | Does |
 |-------|------|

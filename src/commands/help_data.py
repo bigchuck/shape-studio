@@ -613,7 +613,7 @@ HELP = {
             "is given. An explicit name always overrides.\n"
             "\n"
             "Ignored during RUN and BATCH execution.\n"
-            "Active context shown in the status bar.\n"
+            "Active context shown in the status box beside the prompt.\n"
             "\n"
             "Examples:\n"
             "  WORKWITH shape1\n"
@@ -821,8 +821,8 @@ HELP = {
         'usage': (
             "Canvas gestures run ordinary commands; each one is logged and\n"
             "kept in history like a typed command. Applies to the active canvas.\n"
-            "The right of the status bar lists what you can do with the current\n"
-            "selection; the Keys button above the canvas shows this help.\n"
+            "The blue hint above the canvas lists what you can do with the\n"
+            "current selection; the Keys button beside it shows this help.\n"
             "\n"
             "Mouse:\n"
             "  click            Select the topmost shape (a group selects whole)\n"
@@ -859,7 +859,7 @@ HELP = {
             "mirror each polygon in it in place. A loose box selection moves,\n"
             "nudges, rotates and mirrors shape by shape and has no handles.\n"
             "\n"
-            "While dragging, the status bar shows the command that will run;\n"
+            "While dragging, the status box shows the command that will run;\n"
             "nothing changes until the mouse is released.\n"
             "Generated commands always name the shape - WORKWITH is not used."
         ),

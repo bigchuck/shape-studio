@@ -363,6 +363,9 @@ class Config:
                 'command_log_width': 400,
                 'canvas_padding': 10,
                 'window_title': 'Shape Studio',
+                'start_fullscreen': False,   # True = old fullscreen start
+                'window_scale': 0.97,        # window size as a fraction of the
+                                             # screen area above the taskbar
             },
         }
     

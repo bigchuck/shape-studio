@@ -3,6 +3,7 @@ Shape Studio UI Interface - Phase 4
 Three-panel layout with help browser (fixed sash positioning)
 """
 import json
+import sys
 import traceback
 import tkinter as tk
 from tkinter import ttk, scrolledtext
@@ -20,8 +21,12 @@ class ShapeStudioUI:
         self.root = tk.Tk()
         self.root.title(config.ui.window_title)
         
-        # Start in fullscreen mode
-        self.root.attributes('-fullscreen', True)
+        # Start as a normal window inside the desktop work area (taskbar
+        # stays visible); ui.start_fullscreen = true restores the old start
+        if getattr(config.ui, 'start_fullscreen', False):
+            self.root.attributes('-fullscreen', True)
+        else:
+            self._place_window()
         
         # Keybindings
         self.root.bind('<Escape>', self.toggle_fullscreen)
@@ -56,6 +61,38 @@ class ShapeStudioUI:
         with open(history_file, 'w') as f:
             json.dump(self.command_history, f, indent=2)
 
+    def _work_area(self):
+        """(left, top, right, bottom) of the desktop minus the taskbar."""
+        if sys.platform == 'win32':
+            try:
+                import ctypes
+                from ctypes import wintypes
+                rect = wintypes.RECT()
+                SPI_GETWORKAREA = 0x0030
+                if ctypes.windll.user32.SystemParametersInfoW(
+                        SPI_GETWORKAREA, 0, ctypes.byref(rect), 0):
+                    return rect.left, rect.top, rect.right, rect.bottom
+            except Exception:
+                pass
+        return 0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+
+    def _place_window(self):
+        """Size the window to ui.window_scale of the work area, centred."""
+        try:
+            scale = float(getattr(config.ui, 'window_scale', 0.97))
+        except (TypeError, ValueError):
+            scale = 0.97
+        scale = min(1.0, max(0.5, scale))
+        left, top, right, bottom = self._work_area()
+        area_w, area_h = right - left, bottom - top
+        # Leave room for the title bar and borders Windows adds outside
+        # the client area Tk sizes
+        w = int(area_w * scale)
+        h = int(area_h * scale) - 40
+        x = left + (area_w - w) // 2
+        y = top + (area_h - h - 40) // 2
+        self.root.geometry(f"{w}x{h}+{x}+{max(top, y)}")
+
     def toggle_fullscreen(self, event=None):
         """Toggle fullscreen mode"""
         current = self.root.attributes('-fullscreen')
@@ -66,7 +103,7 @@ class ShapeStudioUI:
         # Main container with three panels
         # Bottom input bar spanning full width
         input_bar = tk.Frame(self.root, bd=1, relief=tk.RAISED)
-        input_bar.pack(side=tk.BOTTOM, fill=tk.X, padx=5, pady=5)
+        input_bar.pack(side=tk.BOTTOM, fill=tk.X, padx=5, pady=(2, 3))
 
         self.input_label = tk.Label(input_bar, text="Command:")
         self.input_label.pack(side=tk.LEFT, padx=(5, 2))
@@ -77,8 +114,18 @@ class ShapeStudioUI:
         self.command_input.bind('<Up>', self._history_up)
         self.command_input.bind('<Down>', self._history_down)
 
-        execute_btn = tk.Button(input_bar, text="Execute", command=self._execute_command)
+        execute_btn = tk.Button(input_bar, text="Execute", command=self._execute_command,
+                                pady=0)
         execute_btn.pack(side=tk.LEFT, padx=(0, 5))
+
+        # Status messages share the input row (fixed width so the entry
+        # doesn't jump as messages change)
+        self.status_label = tk.Label(
+            input_bar, width=70, relief=tk.SUNKEN, bd=1,
+            text="Ready | Active: WIP | up/dn for history | ESC/F11 = fullscreen",
+            anchor=tk.W
+        )
+        self.status_label.pack(side=tk.LEFT, padx=(0, 3), pady=1)
 
         self.main_pane = tk.PanedWindow(self.root, orient=tk.HORIZONTAL, sashwidth=5)
         self.main_pane.pack(fill=tk.BOTH, expand=True)
@@ -102,17 +149,17 @@ class ShapeStudioUI:
         
         # Control bar
         control_frame = tk.Frame(middle_frame)
-        control_frame.pack(fill=tk.X, pady=5)
+        control_frame.pack(fill=tk.X, pady=(2, 0))
         
         self.canvas_indicator = tk.Label(
-            control_frame, text="Active: WIP", font=('Arial', 12, 'bold'),
-            fg='white', bg='blue', padx=10, pady=5
+            control_frame, text="Active: WIP", font=('Arial', 10, 'bold'),
+            fg='white', bg='blue', padx=8, pady=1
         )
         self.canvas_indicator.pack(side=tk.LEFT, padx=10)
         
         self.switch_btn = tk.Button(
             control_frame, text="Switch to MAIN >", command=self._switch_canvas,
-            font=('Arial', 10), bg='lightblue', width=15
+            font=('Arial', 10), bg='lightblue', pady=0, width=15
         )
         self.switch_btn.pack(side=tk.LEFT, padx=5)
         
@@ -120,13 +167,13 @@ class ShapeStudioUI:
         
         self.ruler_btn = tk.Button(
             control_frame, text="Rulers: ON", command=self._toggle_rulers,
-            bg='lightgreen', width=12
+            bg='lightgreen', pady=0, width=12
         )
         self.ruler_btn.pack(side=tk.LEFT, padx=5)
         
         self.grid_btn = tk.Button(
             control_frame, text="Grid: ON", command=self._toggle_grid,
-            bg='lightgreen', width=12
+            bg='lightgreen', pady=0, width=12
         )
         self.grid_btn.pack(side=tk.LEFT, padx=5)
         
@@ -139,19 +186,19 @@ class ShapeStudioUI:
 
         self.zoom_out_btn = tk.Button(
             control_frame, text="-", command=self._zoom_out,
-            font=('Arial', 12, 'bold'), width=2
+            font=('Arial', 10, 'bold'), pady=0, width=2
         )
         self.zoom_out_btn.pack(side=tk.LEFT, padx=2)
 
         self.zoom_in_btn = tk.Button(
             control_frame, text="+", command=self._zoom_in,
-            font=('Arial', 12, 'bold'), width=2
+            font=('Arial', 10, 'bold'), pady=0, width=2
         )
         self.zoom_in_btn.pack(side=tk.LEFT, padx=2)
 
         self.zoom_reset_btn = tk.Button(
             control_frame, text="100%", command=self._zoom_reset,
-            font=('Arial', 9), width=5
+            font=('Arial', 9), pady=0, width=5
         )
         self.zoom_reset_btn.pack(side=tk.LEFT, padx=2)
 
@@ -159,13 +206,23 @@ class ShapeStudioUI:
 
         self.keys_btn = tk.Button(
             control_frame, text="Keys", command=self._show_keys_help,
-            font=('Arial', 9), width=6
+            font=('Arial', 9), pady=0, width=6
         )
         self.keys_btn.pack(side=tk.LEFT, padx=2)
 
+        # What can be done with the current canvas selection (manipulator)
+        # Two fixed lines so the bar height doesn't jump as hints change;
+        # the wrap width follows the space the label gets
+        self.hint_label = tk.Label(control_frame, text="", anchor=tk.E, height=2,
+                                   justify=tk.RIGHT, fg='#1a4f8a', font=('Arial', 9))
+        self.hint_label.pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(10, 5))
+        self.hint_label.bind(
+            '<Configure>',
+            lambda e: self.hint_label.config(wraplength=max(100, e.width - 4)))
+
         # Canvas display
         canvas_frame = tk.Frame(middle_frame, bg='gray')
-        canvas_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+        canvas_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=(2, 2))
         
         v_scrollbar = tk.Scrollbar(canvas_frame, orient=tk.VERTICAL)
         v_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
@@ -194,20 +251,6 @@ class ShapeStudioUI:
         self.main_pane.add(left_frame, minsize=700, width=700)
         self.main_pane.add(middle_frame, minsize=800)
         
-        # Status bar
-        status_frame = tk.Frame(self.root, relief=tk.SUNKEN, bd=1)
-        status_frame.pack(side=tk.BOTTOM, fill=tk.X)
-        
-        self.status_label = tk.Label(
-            status_frame, 
-            text="Ready | Active: WIP | up/dn for history | ESC/F11 = fullscreen",
-            anchor=tk.W
-        )
-        self.status_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
-
-        # What can be done with the current canvas selection (manipulator)
-        self.hint_label = tk.Label(status_frame, text="", anchor=tk.E, fg='#1a4f8a')
-        self.hint_label.pack(side=tk.RIGHT, padx=(10, 5))
         self.manipulator.update_hint()
         
         # Focus on command input

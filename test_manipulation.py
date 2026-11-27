@@ -320,16 +320,16 @@ def test_hints():
     m = ui.manipulator
 
     assert m.hint().startswith("Click a shape to select")
-    assert "click the canvas for keys" not in m.hint()        # nothing to key yet
+    assert "click canvas for keys" not in m.hint()        # nothing to key yet
     m.select(['a'])
     h = m.hint(focused=True)
-    assert h.startswith("a — drag to move") and "D deform" in h and "H/V mirror" in h
-    assert "click the canvas for keys" in m.hint(focused=False)
+    assert h.startswith("a — handles: scale/rotate") and "D deform" in h and "H/V mirror" in h
+    assert "click canvas for keys" in m.hint(focused=False)
     assert ui.hint_label.cget('text') == m.hint()             # label follows selection
     m.select(['ln'])
     assert "D deform" not in m.hint(True) and "H/V" not in m.hint(True)
     m.select(['a', 'b'])
-    assert m.hint(True).startswith("2 shapes, not grouped — G to group them")
+    assert m.hint(True).startswith("2 shapes, not grouped — G to group")
     m._on_key(Ev(keysym='g', char='g'))
     h = m.hint(True)
     assert h.startswith("grp1 (2 shapes)") and "U ungroup" in h, h
