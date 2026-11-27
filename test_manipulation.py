@@ -66,7 +66,7 @@ def points(ui, name):
 
 
 def last_cmds(ui, n=1):
-    return ui.command_history[-n:]
+    return ui.generated_history[-n:]
 
 
 def test_geometry():
@@ -132,7 +132,7 @@ def test_explicit_groups():
 
     # shift+click is the group constructor
     click(ui, 150, 150)
-    assert m.selection == ['a'] and not ui.command_history
+    assert m.selection == ['a'] and not ui.generated_history
     shift_click(ui, 350, 150)
     assert last_cmds(ui) == ["GROUP grp1 a b"] and m.selection == ['grp1']
 
@@ -346,6 +346,46 @@ def test_hints():
     print("hints ok")
 
 
+def test_history_recall():
+    ui = make_ui()
+    ex = ui.executor
+    entry = ui.command_input
+    for cmd in ("LOAD s1", "POLY t 1,1 50,1 50,50", "LOAD s2", "COLOR t red"):
+        ui.command_history.append(cmd)
+    ex.execute("POLY a 100,100 200,100 200,200")
+    ui._update_canvas_display()
+    ui.manipulator.select(['a'])
+    ui.manipulator._on_key(Ev(keysym='r', char='r'))      # gesture command
+    assert ui.command_history[-1] == "COLOR t red"         # not recalled
+    assert "ROTATE a 15" in ui.command_log.get('1.0', 'end')
+
+    # Plain up/down: every typed command, newest first
+    ui._history_up(None)
+    assert entry.get() == "COLOR t red"
+    ui._history_up(None)
+    assert entry.get() == "LOAD s2"
+
+    # Prefix: only matching commands, case-insensitive
+    entry.delete(0, 'end'); ui.history_index = -1
+    entry.insert(0, "load")
+    ui._history_up(None)
+    assert entry.get() == "LOAD s2"
+    ui._history_up(None)
+    assert entry.get() == "LOAD s1"
+    ui._history_up(None)
+    assert entry.get() == "LOAD s1"                         # clamp at oldest
+    ui._history_down(None)
+    assert entry.get() == "LOAD s2"
+    ui._history_down(None)
+    assert entry.get() == "LOAD s2"                         # clamp at newest
+
+    # Typing a new prefix mid-navigation starts a new search
+    entry.delete(0, 'end'); entry.insert(0, "POLY")
+    ui._history_up(None)
+    assert entry.get() == "POLY t 1,1 50,1 50,50"
+    print("history recall ok")
+
+
 if __name__ == '__main__':
     test_geometry()
     test_select_and_move()
@@ -356,4 +396,5 @@ if __name__ == '__main__':
     test_groups_and_zoom()
     test_typed_errors_logged_and_undo()
     test_hints()
+    test_history_recall()
     print("ALL PASSED")

@@ -819,8 +819,8 @@ HELP = {
     'MOUSE': {
         'synopsis': 'Move, scale, rotate, mirror and deform shapes with mouse and keys',
         'usage': (
-            "Canvas gestures run ordinary commands; each one is logged and\n"
-            "kept in history like a typed command. Applies to the active canvas.\n"
+            "Canvas gestures run ordinary commands; each one is shown in the\n"
+            "command log (not in up/down recall). Applies to the active canvas.\n"
             "The blue hint above the canvas lists what you can do with the\n"
             "current selection; the Keys button beside it shows this help.\n"
             "\n"

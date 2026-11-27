@@ -35,6 +35,8 @@ class ShapeStudioUI:
         self.command_counter = 0
         self.command_history = []
         self.history_index = -1
+        self.history_prefix = None      # text typed before the first up-arrow
+        self.generated_history = []     # gesture commands this session (not recalled)
         self.zoom_level = 1.0  # Default zoom level (100%)
         self.replay_dialog = None
         self._load_command_history()
@@ -273,32 +275,53 @@ class ShapeStudioUI:
             # If it fails, try again in 100ms
             self.root.after(100, self._set_sash_positions)
         
+    def _history_match(self, i):
+        prefix = self.history_prefix
+        return not prefix or self.command_history[i].upper().startswith(prefix.upper())
+
+    def _history_show(self, i):
+        self.history_index = i
+        self.command_input.delete(0, tk.END)
+        self.command_input.insert(0, self.command_history[i])
+        if self.history_prefix:
+            self.status_label.config(
+                text=f"History: commands starting '{self.history_prefix}'")
+
     def _history_up(self, event):
-        """Navigate up in command history"""
+        """Navigate up in command history.
+
+        Text typed before the first up-arrow is a prefix: only commands
+        starting with it are visited (LOAD + up = the last LOAD).
+        """
         if not self.command_history:
             return "break"
-        
-        if self.history_index == -1:
-            self.history_index = len(self.command_history) - 1
-        elif self.history_index > 0:
-            self.history_index -= 1
-        # At index 0: clamp, do not roll
-        
-        self.command_input.delete(0, tk.END)
-        self.command_input.insert(0, self.command_history[self.history_index])
+
+        text = self.command_input.get()
+        idx = self.history_index
+        if idx == -1 or (text.strip() and text != self.command_history[idx]):
+            # Fresh search from the newest entry
+            self.history_prefix = text.strip() or None
+            start = len(self.command_history)
+        else:
+            start = idx
+
+        for i in range(start - 1, -1, -1):
+            if self._history_match(i):
+                self._history_show(i)
+                break
+        # No older match: clamp, do not roll
         return "break"
-        
+
     def _history_down(self, event):
-        """Navigate down in command history"""
+        """Navigate down in command history (same prefix as going up)"""
         if not self.command_history or self.history_index == -1:
             return "break"
-        
-        if self.history_index < len(self.command_history) - 1:
-            self.history_index += 1
-            self.command_input.delete(0, tk.END)
-            self.command_input.insert(0, self.command_history[self.history_index])
+
+        for i in range(self.history_index + 1, len(self.command_history)):
+            if self._history_match(i):
+                self._history_show(i)
+                break
         # At bottom: clamp, do not clear or roll
-        
         return "break"
         
     def _switch_canvas(self):
@@ -387,6 +410,7 @@ class ShapeStudioUI:
             return
 
         self._add_to_history(command)
+        self.history_prefix = None
 
         # If we executed from mid-history, position to next entry forward.
         # Otherwise reset to bottom.
@@ -473,14 +497,15 @@ class ShapeStudioUI:
     def run_generated(self, commands):
         """Run commands produced by canvas gestures as one undoable step.
 
-        Each command is logged and added to history exactly like a typed
-        one; the run stops at the first error.
+        Each command is logged like a typed one but kept out of the
+        up/down recall history, so it doesn't bury typed commands. The run
+        stops at the first error.
         """
         if not commands:
             return
         before = self.undo_stack.snapshot()
         for command in commands:
-            self._add_to_history(command)
+            self.generated_history.append(command)
             self.command_counter += 1
             self._log_command(f"[{self.command_counter}] {command}")
             try:
@@ -492,7 +517,6 @@ class ShapeStudioUI:
                 self._log_output(f"    !! {e}")
                 self.status_label.config(text=f"Error: {e}")
                 break
-        self.history_index = -1
         label = commands[0] if len(commands) == 1 else f"{commands[0]} (+{len(commands) - 1})"
         self.undo_stack.record(before, label)
         self._update_canvas_indicators()

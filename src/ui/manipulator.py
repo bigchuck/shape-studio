@@ -4,7 +4,7 @@ Interactive shape manipulation on the canvas display.
 Mouse and keyboard gestures are turned into ordinary text commands
 (MOVE, SCALE, RESIZE, ROTATE, REFLECT, DEFORM, DELETE, GROUP, UNGROUP)
 and run through the UI exactly as if they were typed, so they appear in
-the command log and history. While a drag is in progress the change is
+the command log (not in up/down recall). While a drag is in progress the change is
 previewed as a Tk outline; nothing changes until the mouse is released.
 
 Groups are built explicitly and persist until ungrouped:
