@@ -59,6 +59,7 @@ class CommandParser:
             'RENAME': self._parse_rename,
             'WORKWITH': self._parse_workwith,
             'VIEWPORT': self._parse_viewport,
+            'GRID': self._parse_grid,
             'DEFORM': self._parse_deform,
             'CONFIG': self._parse_config,
             'COMPOSE': self._parse_compose,
@@ -356,6 +357,29 @@ class CommandParser:
         if len(parts) < 2 or parts[1].upper() == 'OFF':
             return {'command': 'WORKWITH', 'name': None}
         return {'command': 'WORKWITH', 'name': parts[1]}
+
+    def _parse_grid(self, parts):
+        """Parse GRID command: GRID | GRID ON | GRID OFF | GRID <spacing>
+
+        Bare GRID reports the current state. A spacing (pixels) also
+        turns the grid on.
+        """
+        if len(parts) < 2:
+            return {'command': 'GRID', 'show': None, 'spacing': None}
+        if len(parts) > 2:
+            raise ValueError("GRID takes one argument: GRID ON | OFF | <spacing>")
+        arg = parts[1].upper()
+        if arg == 'ON':
+            return {'command': 'GRID', 'show': True, 'spacing': None}
+        if arg == 'OFF':
+            return {'command': 'GRID', 'show': False, 'spacing': None}
+        try:
+            spacing = int(parts[1])
+        except ValueError:
+            raise ValueError("GRID requires ON, OFF, or an integer spacing in pixels")
+        if spacing < 4 or spacing > 768:
+            raise ValueError("GRID spacing must be between 4 and 768 pixels")
+        return {'command': 'GRID', 'show': True, 'spacing': spacing}
 
     def _parse_viewport(self, parts):
         """Parse VIEWPORT command: VIEWPORT <w>,<h> | VIEWPORT OFF

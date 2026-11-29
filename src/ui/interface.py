@@ -361,6 +361,11 @@ class ShapeStudioUI:
                 text=f"Active: MAIN{ww_text} | up/dn for history | ESC/F11 = fullscreen"
             )
 
+        if self.executor.active_canvas.show_grid:
+            self.grid_btn.config(text="Grid: ON", bg='lightgreen')
+        else:
+            self.grid_btn.config(text="Grid: OFF", bg='lightgray')
+
     def _update_replay_prompt(self):
         """Update the command label to reflect replay mode state."""
         state = self.executor.replay_state

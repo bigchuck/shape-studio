@@ -133,7 +133,7 @@ def test_all_defaults():
     paths_to_test = [
         ('canvas.width', 768),
         ('canvas.height', 768),
-        ('canvas.grid_spacing', 64),
+        ('canvas.grid_spacing', 128),
         ('paths.output', 'output'),
         ('paths.scripts', 'scripts'),
         ('procedural.defaults.iterations', 10),

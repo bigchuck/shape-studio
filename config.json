@@ -9,7 +9,7 @@
     "width": 768,
     "height": 768,
     "origin": "top-left",
-    "grid_spacing": 64,
+    "grid_spacing": 128,
     "default_bounds_margin": 100
   },
   

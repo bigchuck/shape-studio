@@ -21,6 +21,7 @@ class Canvas:
         # Display options
         self.show_rulers = True
         self.show_grid = True
+        self.grid_spacing = int(config.canvas.grid_spacing)
         # Viewport border: (width_px, height_px) or None
         self.viewport = None
         
@@ -114,9 +115,9 @@ class Canvas:
             shape.draw(self.draw)
             
     def _draw_grid_on_canvas(self, draw):
-        """Draw grid lines on the main canvas (every 128px)"""
+        """Draw grid lines on the canvas every self.grid_spacing px"""
         grid_color = (220, 220, 220)  # Light gray
-        grid_interval = 128
+        grid_interval = max(1, int(self.grid_spacing))
         
         # Vertical lines
         for x in range(grid_interval, self.size, grid_interval):

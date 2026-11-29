@@ -341,6 +341,21 @@ LOAD_PROJECT <filename>      # restores full session
 
 ---
 
+## GRID — Background Grid
+
+The light-gray background grid is shown on both WIP and MAIN. **It is drawn into the canvas image, so SAVE includes it**; run `GRID OFF` before saving if you want a clean PNG. The Grid button toggles it; the GRID command also sets the line spacing.
+
+```
+GRID 32                # lines every 32px (also turns the grid on)
+GRID 128               # back to the default
+GRID OFF               # hide (GRID ON to show again)
+GRID                   # report current state and spacing
+```
+
+The startup spacing is `canvas.grid_spacing` in `config.json`. SAVE_PROJECT records the spacing and LOAD_PROJECT restores it.
+
+---
+
 ## VIEWPORT — Composition Guide
 
 VIEWPORT draws a centered border on the canvas display to help you frame a composition — useful when you have a physical canvas of a specific aspect ratio in mind. It appears on both WIP and MAIN displays. **It does not affect saved PNGs.**
@@ -1065,6 +1080,9 @@ HELP [<command>]
 
 # Hollows (name optional if WORKWITH set)
 HOLLOW [<name>] [RIM=min,max] [HOLLOWS=min,max] [WALL=min,max] [SPREAD=s] [BREAKOUT=p] [PLUG=p] [GAP=min,max] [ROUGH=px]
+
+# Grid (included in SAVE output; GRID OFF for a clean PNG)
+GRID <spacing> | GRID ON | GRID OFF
 
 # Viewport guide (display only, not in PNG)
 VIEWPORT <w>,<h>    # pixels or ratios (e.g. 0.7,1.0)

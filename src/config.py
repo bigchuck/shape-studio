@@ -182,7 +182,7 @@ class Config:
                 'width': 768,
                 'height': 768,
                 'origin': 'top-left',  # coordinate system
-                'grid_spacing': 64,
+                'grid_spacing': 128,  # default GRID line spacing (px)
                 'default_bounds_margin': 100,  # margin from edges for default bounds
             },
             

@@ -131,6 +131,7 @@ class CommandExecutor:
             'RENAME': self._execute_rename,
             'WORKWITH': self._execute_workwith,
             'VIEWPORT': self._execute_viewport,
+            'GRID': self._execute_grid,
             'CONFIG': self._execute_config,
             'DEFORM': self._execute_deform,
             'COMPOSE': self._execute_compose,
@@ -569,6 +570,27 @@ class CommandExecutor:
             emit("=" * 52)
 
         return None
+
+    def _execute_grid(self, cmd_dict, command_text):
+        """Execute GRID command - show/hide grid or set spacing on both canvases"""
+        show = cmd_dict['show']
+        spacing = cmd_dict['spacing']
+        canvases = (self.wip_canvas, self.main_canvas)
+
+        if show is None:
+            c = self.active_canvas
+            state = 'ON' if c.show_grid else 'OFF'
+            return f"Grid {state}, spacing {c.grid_spacing}px"
+
+        for c in canvases:
+            c.show_grid = show
+            if spacing is not None:
+                c.grid_spacing = spacing
+            c.redraw()
+
+        if not show:
+            return "Grid off on both canvases"
+        return f"Grid on, spacing {self.active_canvas.grid_spacing}px on both canvases"
 
     def _execute_viewport(self, cmd_dict, command_text):
         """Execute VIEWPORT command - set or clear viewport border on both canvases"""
@@ -1154,6 +1176,7 @@ class CommandExecutor:
                      for name, shape in self.stash.items()},
             'canvas_settings': {
                 'show_grid': self.wip_canvas.show_grid,
+                'grid_spacing': self.wip_canvas.grid_spacing,
                 'show_rulers': self.wip_canvas.show_rulers
             },
             'active_canvas': self.active_canvas_name
@@ -1208,6 +1231,9 @@ class CommandExecutor:
         self.wip_canvas.show_grid = settings.get('show_grid', True)
         self.wip_canvas.show_rulers = settings.get('show_rulers', True)
         self.main_canvas.show_grid = settings.get('show_grid', True)
+        spacing = int(settings.get('grid_spacing', config.canvas.grid_spacing))
+        self.wip_canvas.grid_spacing = spacing
+        self.main_canvas.grid_spacing = spacing
         self.main_canvas.show_rulers = settings.get('show_rulers', True)
         
         # Restore active canvas
@@ -2701,6 +2727,7 @@ class CommandExecutor:
             'RENAME': self._execute_rename,
             'WORKWITH': self._execute_workwith,
             'VIEWPORT': self._execute_viewport,
+            'GRID': self._execute_grid,
             'CONFIG': self._execute_config,
             'DEFORM': self._execute_deform,
             'COMPOSE': self._execute_compose,

@@ -626,6 +626,27 @@ HELP = {
             "  WORKWITH OFF"
         ),
     },
+    'GRID': {
+        'synopsis': 'Show/hide the background grid or set its spacing [interactive]',
+        'usage': (
+            "GRID | GRID ON | GRID OFF | GRID <spacing>\n"
+            "\n"
+            "  (none)    Report grid state and spacing\n"
+            "  ON/OFF    Show or hide the grid\n"
+            "  spacing   Line spacing in pixels (4-768); also turns grid on\n"
+            "\n"
+            "Applies to both WIP and MAIN canvases. The grid is drawn into\n"
+            "the canvas, so SAVE output includes it; use GRID OFF first for\n"
+            "a clean PNG. Startup spacing comes from\n"
+            "canvas.grid_spacing in config.json (default 128). Spacing is\n"
+            "saved with SAVE_PROJECT.\n"
+            "\n"
+            "Examples:\n"
+            "  GRID 32\n"
+            "  GRID 128    (the default)\n"
+            "  GRID OFF"
+        ),
+    },
     'VIEWPORT': {
         'synopsis': 'Draw a centered border guide for physical canvas framing [interactive]',
         'usage': (
