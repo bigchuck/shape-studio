@@ -898,6 +898,68 @@ Pasting the PROC line from the log doesn't do this: most of a shape comes from r
 
 ---
 
+## COMPOSE — Multi-Shape Compositions
+
+COMPOSE builds an arrangement out of shapes you have already STOREd. It loads them onto MAIN, can restyle and transform them, and places them against each other with geometry constraints, such as "touching shape 1" or "on a rule-of-thirds point". It exists only inside executable JSON (there is no typed form), so you normally run it through BATCH:
+
+```
+BATCH 20 sa224.json compose_scenario_main sa224/compose_a MAIN
+```
+
+A composition executable calls the `compose_1` template (in `templates/library.json`) and adds a `compose_parameters` block with three parts:
+
+| Key | What it does |
+|-----|--------------|
+| `shapes` | Which stored shapes to load: an explicit list (`specified`), N picked at random from a list (`pool`), or N matching a path pattern such as `sa224/gen4_*` (`wildcard`). These can be mixed. |
+| `on_load` | Commands applied to every shape as it arrives, e.g. FILL, WIDTH, or REFLECT with a `chance`. |
+| `command_loop` | Optional. Transforms applied always or by chance, then `placement_blocks` that run the placement solver. |
+
+A minimal example loads one fixed shape plus two random ones, puts the first on a thirds point, and places the others touching it:
+
+```json
+"compose_min": {
+  "commands": [
+    {
+      "template": "compose_1",
+      "compose_parameters": {
+        "shapes": {
+          "selection": [
+            {"method": "specified", "shapes": ["sa224/gen1_0033"]},
+            {"method": "wildcard",  "pattern": "sa224/gen4_*", "count": 2}
+          ]
+        },
+        "on_load": [ {"command": "FILL", "value": "#d0d0d0"} ],
+        "command_loop": {
+          "placement_blocks": [
+            { "target": "compose_shape_1",
+              "constraints": [
+                {"type": "canvas_size_limit", "max_fraction": 0.25},
+                {"type": "grid_placement", "division": 3, "position": "random"} ] },
+            { "target": {"range": [2, 3]},
+              "placement": {"type": "tangent", "reference": "compose_shape_1",
+                            "approach": "random", "overlap_allowed": false} }
+          ]
+        }
+      }
+    }
+  ]
+}
+```
+
+- Loaded shapes get the working names `compose_shape_1`, `compose_shape_2`, ... in load order. Targets can be a name, `all`, `random`, `{"range": [2, 5]}` or `{"list": [1, 3]}`, and missing names are skipped, so a random shape count is safe.
+- Any number can be a random spec, e.g. `{"random": "uniform", "min": 0.8, "max": 1.2}`.
+- With `"verbose": true` in `command_loop` (the default), the solver's decisions are written to the command log.
+
+Each BATCH image saves a PNG to `output/` as usual, plus a **construction JSON** in `shapes/` under the same prefix (e.g. `shapes/sa224/compose_a_0001.json`). It records which shapes were loaded and every command applied. `LOAD` on that name rebuilds the composition, with the shapes under their working names and the commands replayed:
+
+```
+LOAD sa224/compose_a_0001
+```
+
+The full list of selection methods, transforms, constraints (`size_ratio`, `axis_align`, `tangent`, `separation_from_group`, ...), grid positions and solver steps is in **`compose_reference.md`**.
+
+---
+
 ## Your Current Scripts and Libraries
 
 The files actively in use reference `library.json` as their template source.
@@ -1012,6 +1074,9 @@ VIEWPORT OFF
 RUN   <file.json> <executable>
 RUN   <file.txt>  [label]
 BATCH <n> <file.json> <exec|exec1,exec2|--ALL> <prefix> [MAIN|WIP] [STORE]
+
+# Compositions (COMPOSE runs inside executable JSON; see compose_reference.md)
+LOAD <prefix>_NNNN               # rebuild a saved composition from shapes/
 
 # Inline randomization (re-fires each BATCH iteration)
 RAND(min,max)
