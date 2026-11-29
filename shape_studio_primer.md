@@ -14,11 +14,10 @@ The canvas is **768×768 pixels**. Output PNGs are 768×768.
 
 ## The Interface
 
-Three panels:
+Two panels, with a draggable divider between them:
 
-- **Left** — command log (everything typed and its result)
-- **Center** — canvas display
-- **Right** — integrated help browser
+- **Left** — command log (everything typed and its result, including `HELP` output)
+- **Right** — canvas display
 
 The app opens as a normal window, centred and sized to 97% of the screen above the taskbar. **F11** or **Esc** toggles fullscreen. In `config.json` → `ui`, `window_scale` sets the size (0.5–1.0), and `"start_fullscreen": true` brings back the old fullscreen start.
 
