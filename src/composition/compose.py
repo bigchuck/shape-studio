@@ -218,25 +218,7 @@ class CompositionBuilder:
         for idx, source_name in enumerate(shape_list, start=1):
             working_name = f"{self.WORKING_NAME_PREFIX}{idx}"
 
-            # Load onto active canvas under source name first
-            executor.execute(f"LOAD {source_name}")
-
-            # Find the loaded shape by canonical name (handles collision suffix)
-            shapes = executor.get_active_shapes()
-            storage_name = None
-            for sname, shape in shapes.items():
-                canonical = getattr(shape, 'canonical_name', shape.name)
-                if canonical == source_name:
-                    storage_name = sname
-                    break
-
-            if storage_name is None:
-                raise ValueError(
-                    f"COMPOSE: failed to locate loaded shape '{source_name}' on canvas"
-                )
-
-            # Rename to working name
-            executor.execute(f"RENAME {storage_name} {working_name}")
+            executor.load_as_working_name(source_name, working_name)
 
             # Clean up detritus from original shape's history —
             # history and procedure params are irrelevant in composition context.

@@ -3279,6 +3279,20 @@ class CommandExecutor:
             msg += f"\n  {loop_result}"
         return msg
 
+    def load_as_working_name(self, source, working_name):
+        """LOAD a stored shape onto the active canvas as working_name.
+
+        Used by COMPOSE and composition reload, which refer to shapes by
+        their working names (compose_shape_1, ...). Raises if the name is
+        already taken, rather than ending up with a collision-suffixed name.
+        """
+        if working_name in self.get_active_shapes():
+            raise ValueError(
+                f"'{working_name}' is already on the {self.active_canvas_name} "
+                f"canvas; clear it before loading a composition"
+            )
+        self.execute(f"LOAD {source} AS {working_name}")
+
     def _load_composition(self, composition_data, command_text):
         """Load a composition back onto the active canvas from its construction JSON.
         Each component shape is loaded under its original working name.
@@ -3303,21 +3317,8 @@ class CommandExecutor:
             source = entry['source']
             working_name = entry['working_name']
 
-            # Load source shape
-            self.execute(f"LOAD {source}")
-
-            # Rename to original working name
-            shapes = self.get_active_shapes()
-            storage_name = None
-            for sname, shape in shapes.items():
-                canonical = getattr(shape, 'canonical_name', shape.name)
-                if canonical == source:
-                    storage_name = sname
-                    break
-
-            if storage_name:
-                self.execute(f"RENAME {storage_name} {working_name}")
-                loaded.append(working_name)
+            self.load_as_working_name(source, working_name)
+            loaded.append(working_name)
 
         # Replay commands_applied to reconstruct composition state
         commands_applied = composition_data.get('commands_applied', [])
