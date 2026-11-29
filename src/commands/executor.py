@@ -2516,6 +2516,18 @@ class CommandExecutor:
         
         return f"Animation preview opened for '{base_name}' ({len(snapshots)} frames, {fps} FPS)"
 
+    @staticmethod
+    def _apply_style(shape, key, value):
+        """Set a style attribute on a shape; for a group, on every member too.
+
+        A ShapeGroup draws only its members, each with its own style, so a
+        style set on the group alone never shows on the canvas.
+        """
+        shape.attrs['style'][key] = value
+        if isinstance(shape, ShapeGroup):
+            for member in shape.get_members(recursive=True):
+                member.attrs['style'][key] = value
+
     def _execute_color(self, cmd_dict, command_text):
         """Execute COLOR command - set shape outline color"""
         name = self._resolve_shape_name(cmd_dict.get('name'))
@@ -2526,7 +2538,7 @@ class CommandExecutor:
             raise ValueError(f"Shape '{name}' not found on {self.active_canvas_name} canvas")
         
         shape = shapes[name]
-        shape.attrs['style']['color'] = color
+        self._apply_style(shape, 'color', color)
         shape.add_history('STYLE', command_text)
         self.active_canvas.redraw()
         
@@ -2542,7 +2554,7 @@ class CommandExecutor:
             raise ValueError(f"Shape '{name}' not found on {self.active_canvas_name} canvas")
         
         shape = shapes[name]
-        shape.attrs['style']['width'] = width
+        self._apply_style(shape, 'width', width)
         shape.add_history('STYLE', command_text)
         self.active_canvas.redraw()
         
@@ -2558,7 +2570,7 @@ class CommandExecutor:
             raise ValueError(f"Shape '{name}' not found on {self.active_canvas_name} canvas")
         
         shape = shapes[name]
-        shape.attrs['style']['fill'] = fill
+        self._apply_style(shape, 'fill', fill)
         shape.add_history('STYLE', command_text)
         self.active_canvas.redraw()
         
@@ -2576,7 +2588,7 @@ class CommandExecutor:
             raise ValueError(f"Shape '{name}' not found on {self.active_canvas_name} canvas")
         
         shape = shapes[name]
-        shape.attrs['style']['transparency'] = alpha
+        self._apply_style(shape, 'transparency', alpha)
         shape.add_history('STYLE', command_text)
         self.active_canvas.redraw()
         

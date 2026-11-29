@@ -89,7 +89,8 @@ HELP = {
         'usage': (
             "COLOR [<name>] <color>\n"
             "\n"
-            "  name    Shape name (optional if WORKWITH is set)\n"
+            "  name    Shape name (optional if WORKWITH is set);\n"
+            "          a group name colors every member\n"
             "  color   Named color, #rrggbb hex, RGB(r,g,b), or HSV(h,s,v)\n"
             "\n"
             "Examples:\n"
@@ -103,7 +104,8 @@ HELP = {
         'usage': (
             "FILL [<name>] <color|NONE>\n"
             "\n"
-            "  name    Shape name (optional if WORKWITH is set)\n"
+            "  name    Shape name (optional if WORKWITH is set);\n"
+            "          a group name fills every member\n"
             "  color   Any color format, or NONE to remove fill\n"
             "\n"
             "Examples:\n"
@@ -117,7 +119,8 @@ HELP = {
         'usage': (
             "WIDTH [<name>] <pixels>\n"
             "\n"
-            "  name      Shape name (optional if WORKWITH is set)\n"
+            "  name      Shape name (optional if WORKWITH is set);\n"
+            "            a group name sets every member\n"
             "  pixels    Integer >= 1\n"
             "\n"
             "Examples:\n"
@@ -130,7 +133,8 @@ HELP = {
         'usage': (
             "ALPHA [<name>] <value>\n"
             "\n"
-            "  name    Shape name (optional if WORKWITH is set)\n"
+            "  name    Shape name (optional if WORKWITH is set);\n"
+            "          a group name sets every member\n"
             "  value   Float 0.0 to 1.0\n"
             "\n"
             "Examples:\n"

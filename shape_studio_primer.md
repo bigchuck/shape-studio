@@ -81,6 +81,8 @@ POLY tri 100,600 400,100 700,600
 
 All style commands accept an optional shape name. If you have a WORKWITH context active (see below), the name can be omitted.
 
+Given a group name, COLOR, WIDTH, FILL and ALPHA style every member of the group, including members of nested groups. ZORDER on a group sets the layer of the group as a whole.
+
 ### COLOR — outline/stroke color
 ```
 COLOR [<name>] <color>
