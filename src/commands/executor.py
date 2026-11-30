@@ -907,9 +907,9 @@ class CommandExecutor:
                                       cmd_dict['source_w'],
                                       cmd_dict['source_h'])
         
-        # Serialize shape
-        shape_data = self._serialize_shape(shape)
-        
+        # Serialize shape (a group carries its members with it)
+        shape_data = self._serialize_for_store(shape)
+
         # Determine save directory
         if scope == 'global':
             save_dir = self.global_store_dir / subdir
@@ -1011,15 +1011,65 @@ class CommandExecutor:
                 raise ValueError("LOAD ... AS is not supported for compositions")
             return self._load_composition(shape_data, command_text)
 
-        shape = self._deserialize_shape(shape_data)
-        shape.add_history('LOAD', command_text)
-
         # Name on the canvas: AS name, else the last part of the store path
         name = cmd_dict.get('as_name') or re.split(r'[\\/]', shape_name)[-1]
+
+        if shape_data.get('type') == 'ShapeGroup':
+            group = self._place_stored_group(shape_data, name, shapes, command_text)
+            self._sync_active_canvas()
+            members = ', '.join(m.name for m in group.attrs['geometry']['members'])
+            return (f"Loaded group '{shape_name}' as '{group.name}' ({members}) "
+                    f"from {source} to {self.active_canvas_name}")
+
+        shape = self._deserialize_shape(shape_data)
+        shape.add_history('LOAD', command_text)
         storage_name = self._add_named_shape(shape, name, shapes)
 
         named = f" as '{storage_name}'" if storage_name != shape_name else ''
         return f"Loaded '{shape_name}'{named} from {source} to {self.active_canvas_name}"
+
+    def _serialize_for_store(self, shape):
+        """Serialize a shape for STORE; a group embeds its members (recursively)
+        under 'member_shapes' so LOAD can rebuild it without them on the canvas."""
+        data = self._serialize_shape(shape)
+        if isinstance(shape, ShapeGroup):
+            data['member_shapes'] = [self._serialize_for_store(m)
+                                     for m in shape.attrs['geometry']['members']]
+        return data
+
+    def _place_stored_group(self, data, name, shapes, command_text):
+        """Rebuild a STOREd group and its members on the active canvas.
+
+        Members go on the canvas under their stored names (collision-suffixed);
+        the group goes in the registry only, as GROUP does. Returns the group.
+        """
+        if 'member_shapes' not in data:
+            raise ValueError(
+                f"Stored group '{name}' was saved without its member shapes "
+                f"(stored before groups kept their members). REGEN or LOAD the "
+                f"members, GROUP them and STORE the group again.")
+        members = []
+        for member_data in data['member_shapes']:
+            if member_data['type'] == 'ShapeGroup':
+                members.append(self._place_stored_group(
+                    member_data, member_data['name'], shapes, command_text))
+            else:
+                member = self._deserialize_shape(member_data)
+                member.add_history('LOAD', command_text)
+                self._add_named_shape(member, member_data['name'], shapes)
+                members.append(member)
+
+        storage_name = self._resolve_collision(name, shapes)
+        if storage_name != name:
+            self._log_collision(name, storage_name, self.active_canvas_name)
+        group = ShapeGroup(storage_name, members)
+        group.attrs = copy.deepcopy(data['attrs'])
+        group.attrs['geometry']['members'] = members
+        group.attrs['relationships']['group'] = None
+        group.canonical_name = name
+        group.add_history('LOAD', command_text)
+        shapes[storage_name] = group
+        return group
 
     def _add_named_shape(self, shape, name, shapes):
         """Add shape to the active canvas as name (collision-suffixed); return storage name"""
@@ -2213,9 +2263,11 @@ class CommandExecutor:
         elif target == 'STASH':
             shapes = self.stash
         elif target == 'STORE':
-            return self._list_store(self.project_store_dir, "project store")
+            return self._list_store(self.project_store_dir, "project store",
+                                    cmd_dict.get('subdir'))
         elif target == 'GLOBAL':
-            return self._list_store(self.global_store_dir, "global library")
+            return self._list_store(self.global_store_dir, "global library",
+                                    cmd_dict.get('subdir'))
         elif target == 'PROC':
             # List available procedural methods
             methods = self.procedural_gen.list_methods()
@@ -2247,23 +2299,48 @@ class CommandExecutor:
         else:
             return f"Stash:\n  " + "\n  ".join(shapes_info)
     
-    def _list_store(self, store_dir, store_name):
-        """List shapes in a store directory"""
-        json_files = list(store_dir.glob('*.json'))
-        
-        if not json_files:
-            return f"No shapes in {store_name}"
-        
-        shapes_info = []
-        for filepath in sorted(json_files):
-            shape_name = filepath.stem
-            # Load to get type
-            with open(filepath, 'r') as f:
-                data = json.load(f)
-            shape_type = data['type']
-            shapes_info.append(f"{shape_name} ({shape_type})")
-        
-        return f"{store_name.title()} ({len(json_files)} shapes):\n  " + "\n  ".join(shapes_info)
+    def _list_store(self, store_dir, store_name, subdir=None):
+        """List the shapes and subfolders in a store directory (or a subfolder of it).
+
+        Shapes are shown as the path LOAD takes, folders with a trailing '/'.
+        """
+        parts = [p for p in re.split(r'[\\/]', subdir or '') if p]
+        if '..' in parts or re.match(r'^([\\/]|[A-Za-z]:)', subdir or ''):
+            raise ValueError("LIST store path must be relative and may not contain '..'")
+        rel = '/'.join(parts)
+        where = f"{store_name} {rel}" if rel else store_name
+        list_dir = store_dir.joinpath(*parts)
+        if not list_dir.is_dir():
+            raise ValueError(f"No folder '{rel}' in {store_name}")
+        prefix = f"{rel}/" if rel else ''
+
+        folders = sorted(p.name for p in list_dir.iterdir() if p.is_dir())
+        json_files = sorted(list_dir.glob('*.json'))
+        if not folders and not json_files:
+            return f"No shapes in {where}"
+
+        lines = [f"{prefix}{name}/" for name in folders]
+        for filepath in json_files:
+            try:
+                with open(filepath, 'r') as f:
+                    data = json.load(f)
+            except (OSError, json.JSONDecodeError):
+                lines.append(f"{prefix}{filepath.stem} (unreadable)")
+                continue
+            if 'composition_id' in data:
+                kind = "composition"
+            elif data.get('type') == 'ShapeGroup':
+                kind = f"Group: {len(data['attrs']['geometry']['members'])} members"
+                if 'member_shapes' not in data:
+                    kind += ", members not stored"
+            else:
+                kind = data.get('type', '?')
+            lines.append(f"{prefix}{filepath.stem} ({kind})")
+
+        counts = f"{len(json_files)} shapes"
+        if folders:
+            counts += f", {len(folders)} folders"
+        return f"{where[0].upper()}{where[1:]} ({counts}):\n  " + "\n  ".join(lines)
     
     def _execute_proc(self, cmd_dict, command_text):
         """Execute PROC command - call procedural generation method"""

@@ -263,8 +263,9 @@ LIST                   # shapes on active canvas
 LIST WIP               # shapes on WIP
 LIST MAIN              # shapes on MAIN
 LIST STASH             # shapes in stash
-LIST STORE             # shapes in project store (disk)
-LIST GLOBAL            # shapes in global library (disk)
+LIST STORE             # top of project store (disk): subfolders/ and shapes
+LIST STORE sa227/LCH   # one subfolder of the project store
+LIST GLOBAL [<dir>]    # global library (disk), same way
 LIST PROC              # available procedural methods
 LIST PRESET dynamic_polygon   # built-in presets for dynamic_polygon
 LIST EXECUTABLES <file>       # executables defined in a script file
@@ -315,7 +316,20 @@ LOAD <name>            # load onto active canvas (project store searched first, 
 LOAD <name> AS <new>   # ... and call it <new> on the canvas
 ```
 
-`<name>` is a path under `shapes/`, e.g. `LOAD sa227/LCH/run3_0043 AS 3-43`. Without `AS`, the shape is named after the last part of the path (`run3_0043`). Name collisions on load are resolved automatically with a suffix.
+`<name>` is a path under `shapes/`, e.g. `LOAD sa227/LCH/run3_0043 AS 3-43`. Without `AS`, the shape is named after the last part of the path (`run3_0043`). Name collisions on load are resolved automatically with a suffix. `LIST STORE <dir>` shows what is in a folder, as paths ready for LOAD.
+
+Storing a group saves its members in the same file. LOAD puts the members back under their stored names and regroups them; `AS` renames only the group. Groups stored before this was added hold only member names and can't be loaded: rebuild and STORE them again.
+
+The store is shared by every project (LOAD_PROJECT doesn't touch it, but it does replace the stash), so it's how shapes move between projects:
+
+```
+REGEN sa227/LCH/run3_0043 AS a     # in project A
+REGEN sa227/LCH/run3_0050 AS b
+GROUP pair a b
+STORE xfer/pair
+LOAD_PROJECT B
+LOAD xfer/pair                     # a, b and the group pair
+```
 
 ---
 
@@ -1072,6 +1086,7 @@ LOAD_PROJECT <name>
 
 # Inspection
 LIST [WIP|MAIN|STASH|STORE|GLOBAL|PROC]
+LIST STORE|GLOBAL <dir>
 LIST PRESET dynamic_polygon
 LIST EXECUTABLES <scriptfile>
 INFO <name>

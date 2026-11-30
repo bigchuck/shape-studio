@@ -1113,7 +1113,18 @@ class CommandParser:
             # Validate target
             if target not in ['WIP', 'MAIN', 'STASH', 'STORE', 'GLOBAL', 'PROC']:
                 raise ValueError("LIST target must be WIP, MAIN, STASH, STORE, GLOBAL, PROC, or EXECUTABLES <file>")
-        
+
+            # LIST STORE|GLOBAL <subdir>
+            if len(parts) >= 3:
+                if target not in ('STORE', 'GLOBAL'):
+                    raise ValueError(f"LIST {target} takes no further arguments")
+                return {
+                    'command': 'LIST',
+                    'target': target,
+                    'scriptfile': None,
+                    'subdir': parts[2],
+                }
+
         return {
             'command': 'LIST',
             'target': target,  # None means active canvas
