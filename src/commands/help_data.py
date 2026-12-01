@@ -707,6 +707,32 @@ HELP = {
             "  TICKS OFF"
         ),
     },
+    'MARKERS': {
+        'synopsis': 'Small crosses where major ticks meet inside the viewport [interactive]',
+        'usage': (
+            "MARKERS | MARKERS ON | MARKERS TOP | MARKERS OFF\n"
+            "\n"
+            "  (none)   Report the marker mode and count\n"
+            "  ON       Draw markers under shapes - a shape covering\n"
+            "           a marker hides it\n"
+            "  TOP      Draw markers over shapes - every marker shows\n"
+            "  OFF      No markers\n"
+            "\n"
+            "Markers are 5px crosses in the border's muted red, placed\n"
+            "where major TICKS cross, strictly inside the viewport\n"
+            "(with no MAJOR, every tick counts as major). They need a\n"
+            "VIEWPORT and TICKS, and follow any change to either.\n"
+            "Markers are drawn into the canvas like the grid, so SAVE\n"
+            "(and BATCH output) includes them; MARKERS OFF for a clean\n"
+            "PNG. Applies to both canvases. Saved with SAVE_PROJECT.\n"
+            "\n"
+            "Examples:\n"
+            "  VIEWPORT .7,1. SIZE 28,40\n"
+            "  TICKS 1 MAJOR 4\n"
+            "  MARKERS ON     (a marker every 4\")\n"
+            "  MARKERS TOP"
+        ),
+    },
     'VIEWPORT': {
         'synopsis': 'Draw a centered border guide for physical canvas framing [interactive]',
         'usage': (

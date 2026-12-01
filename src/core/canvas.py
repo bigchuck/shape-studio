@@ -38,6 +38,9 @@ class Canvas:
         # {'spacing', 'unit', 'major', 'labels', 'all'}; show_ticks hides them
         self.ticks = None
         self.show_ticks = True
+        # Markers at major-tick intersections inside the viewport:
+        # None (off), 'under' (below shapes) or 'top' (above shapes)
+        self.markers = None
 
         # Draw initial grid
         if self.show_grid:
@@ -122,12 +125,46 @@ class Canvas:
         if self.viewport is not None:
             self._draw_viewport_border(self.draw)
 
+        # Markers UNDER shapes: a shape covering one hides it
+        if self.markers == 'under':
+            self._draw_markers(self.draw)
+
         # Sort shapes by z_coord (lower z_coord drawn first = further back)
         sorted_shapes = sorted(self.shapes, key=lambda s: s.attrs['style']['z_coord'])
-        
+
         for shape in sorted_shapes:
             shape.draw(self.draw)
-            
+
+        # Markers ON TOP: every marker shows
+        if self.markers == 'top':
+            self._draw_markers(self.draw)
+
+    MARKER_ARM = 2                   # cross is 2*arm+1 = 5px across
+    MARKER_COLOR = (180, 60, 60)     # same muted red as border and ticks
+
+    def marker_points(self):
+        """Canvas points where major ticks cross, strictly inside the
+        viewport; [] unless a viewport and TICKS are set"""
+        if not (self.ticks and self.viewport):
+            return []
+        step = self.step_px(self.ticks['spacing'], self.ticks['unit'])
+        if step is None:
+            return []
+        major = self.ticks.get('major') or 1
+        left, top, right, bottom = self.viewport_box()
+        xs = [p for _, p in self._positions(left, step[0] * major, left, right)
+              if left < p < right]
+        ys = [p for _, p in self._positions(top, step[1] * major, top, bottom)
+              if top < p < bottom]
+        return [(x, y) for y in ys for x in xs]
+
+    def _draw_markers(self, draw):
+        """Small 1px crosses at the major-tick intersections"""
+        a, c = self.MARKER_ARM, self.MARKER_COLOR
+        for x, y in self.marker_points():
+            draw.line([(x - a, y), (x + a, y)], fill=c, width=1)
+            draw.line([(x, y - a), (x, y + a)], fill=c, width=1)
+
     # ------------------------------------------------------------------
     # Viewport geometry
     # ------------------------------------------------------------------

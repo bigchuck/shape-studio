@@ -396,6 +396,8 @@ GRID 1                        # 1-inch grid, lined up with the viewport edge
 TICKS 1 MAJOR 4 LABELS        # inch ticks, every 4th long and numbered (0, 4, 8 …)
 TICKS .5 ALL                  # half-inch ticks on all four edges
 TICKS OFF                     # hide (TICKS ON, or the Ticks button, to show)
+MARKERS ON                    # small crosses where major ticks meet (under shapes)
+MARKERS TOP                   # same, drawn over shapes so all show
 TICKS                         # report settings
 ```
 
@@ -403,6 +405,7 @@ TICKS                         # report settings
 - **They are saved.** When the border is too close to the canvas edge for the ticks (for example a full-height viewport), SAVE pads the PNG by the space they need, equally on both sides so the viewport stays centred: the 28×40 example with labels saves as 768×808. The canvas display shows the same padded image. Shape coordinates don't change.
 - **Panel button.** Once TICKS is set, the Rulers button becomes a Ticks button (same as `TICKS ON/OFF`), and the on-screen pixel rulers are hidden while ticks show.
 - Without `SIZE`, GRID and TICKS spacing are pixels (decimals allowed). Dropping `SIZE` later turns unit spacings back into the pixels they were.
+- **Markers.** `MARKERS ON` puts a small 5px cross wherever major ticks cross inside the viewport (every tick if there's no `MAJOR`). With ON, markers sit under shapes, so a shape covering one hides it. `MARKERS TOP` draws them over shapes so all of them show. `MARKERS OFF` removes them, and bare `MARKERS` reports the mode. Like the grid, they are drawn into the canvas, so SAVE and BATCH output include them.
 - BATCH output never includes ticks. SAVE_PROJECT / LOAD_PROJECT keep the viewport, its SIZE, the grid and the ticks.
 - Each axis has its own scale (538/28 across, 768/40 down), so the last tick lands exactly on the border even though the viewport is rounded to whole pixels.
 
@@ -1126,6 +1129,7 @@ GRID <spacing> | GRID ON | GRID OFF     # px, or SIZE units; decimals ok
 VIEWPORT <w>,<h> [SIZE <w>,<h>]    # pixels or ratios (e.g. 0.7,1.0); SIZE = real units
 VIEWPORT OFF
 TICKS <spacing> [MAJOR <n>] [LABELS] [ALL] | TICKS ON | TICKS OFF
+MARKERS ON | MARKERS TOP | MARKERS OFF     # crosses at major-tick intersections (under / over shapes)
 
 # Scripting
 RUN   <file.json> <executable>

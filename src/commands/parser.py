@@ -61,6 +61,7 @@ class CommandParser:
             'VIEWPORT': self._parse_viewport,
             'GRID': self._parse_grid,
             'TICKS': self._parse_ticks,
+            'MARKERS': self._parse_markers,
             'DEFORM': self._parse_deform,
             'CONFIG': self._parse_config,
             'COMPOSE': self._parse_compose,
@@ -430,6 +431,22 @@ class CommandParser:
             else:
                 raise ValueError(f"Unknown TICKS option '{parts[i]}' (MAJOR <n>, LABELS, ALL)")
         return result
+
+    def _parse_markers(self, parts):
+        """Parse MARKERS command: MARKERS | MARKERS ON | MARKERS TOP | MARKERS OFF
+
+        ON draws the markers under shapes (a shape covering one hides it),
+        TOP draws them over shapes so every marker shows.
+        """
+        if len(parts) < 2:
+            return {'command': 'MARKERS', 'mode': None}
+        if len(parts) > 2:
+            raise ValueError("MARKERS takes one argument: MARKERS ON | TOP | OFF")
+        arg = parts[1].upper()
+        modes = {'ON': 'under', 'UNDER': 'under', 'TOP': 'top', 'OFF': 'off'}
+        if arg not in modes:
+            raise ValueError("MARKERS requires ON (under shapes), TOP (over shapes) or OFF")
+        return {'command': 'MARKERS', 'mode': modes[arg]}
 
     def _parse_viewport(self, parts):
         """Parse VIEWPORT command: VIEWPORT <w>,<h> [SIZE <uw>,<uh>] | VIEWPORT OFF

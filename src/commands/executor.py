@@ -133,6 +133,7 @@ class CommandExecutor:
             'VIEWPORT': self._execute_viewport,
             'GRID': self._execute_grid,
             'TICKS': self._execute_ticks,
+            'MARKERS': self._execute_markers,
             'CONFIG': self._execute_config,
             'DEFORM': self._execute_deform,
             'COMPOSE': self._execute_compose,
@@ -648,7 +649,34 @@ class CommandExecutor:
         for cv in canvases:
             cv.ticks = dict(ticks)
             cv.show_ticks = True
+            cv.redraw()          # markers follow the tick spacing
         return f"Ticks on, {self._ticks_text(c)} on both canvases"
+
+    def _execute_markers(self, cmd_dict, command_text):
+        """Execute MARKERS command - small crosses where major ticks meet
+        inside the viewport. ON = under shapes, TOP = over shapes."""
+        mode = cmd_dict['mode']
+        c = self.active_canvas
+        names = {'under': 'ON (under shapes)', 'top': 'TOP (over shapes)', None: 'OFF'}
+
+        if mode is None:
+            n = len(c.marker_points())
+            extra = f", {n} markers" if c.markers else ""
+            if c.markers and not n:
+                extra = " - set VIEWPORT and TICKS to place them"
+            return f"Markers {names[c.markers]}{extra}"
+
+        value = None if mode == 'off' else mode
+        for cv in (self.wip_canvas, self.main_canvas):
+            cv.markers = value
+            cv.redraw()
+        if value is None:
+            return "Markers off on both canvases"
+        n = len(c.marker_points())
+        if not n:
+            return (f"Markers {names[value]} on both canvases - none placed yet: "
+                    f"they need a VIEWPORT and TICKS")
+        return f"Markers {names[value]} on both canvases, {n} markers"
 
     def _ticks_text(self, c):
         t = c.ticks
@@ -1322,6 +1350,7 @@ class CommandExecutor:
                                   if self.wip_canvas.viewport_size else None),
                 'ticks': self.wip_canvas.ticks,
                 'show_ticks': self.wip_canvas.show_ticks,
+                'markers': self.wip_canvas.markers,
             },
             'active_canvas': self.active_canvas_name
         }
@@ -1386,6 +1415,7 @@ class CommandExecutor:
             c.viewport_size = tuple(vp_size) if vp_size else None
             c.ticks = dict(ticks) if ticks else None
             c.show_ticks = settings.get('show_ticks', True)
+            c.markers = settings.get('markers')
             c.redraw()
         
         # Restore active canvas
@@ -2908,6 +2938,7 @@ class CommandExecutor:
             'VIEWPORT': self._execute_viewport,
             'GRID': self._execute_grid,
             'TICKS': self._execute_ticks,
+            'MARKERS': self._execute_markers,
             'CONFIG': self._execute_config,
             'DEFORM': self._execute_deform,
             'COMPOSE': self._execute_compose,
