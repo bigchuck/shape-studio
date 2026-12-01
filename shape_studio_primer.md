@@ -399,8 +399,8 @@ TICKS OFF                     # hide (TICKS ON, or the Ticks button, to show)
 TICKS                         # report settings
 ```
 
-- **Ticks always point outward** from the border, in the border's muted red: 30px long, or 15px for the minor ticks when `MAJOR n` is given. Top and left edges by default; `ALL` adds bottom and right.
-- **They are saved.** When the border is too close to the canvas edge for the ticks (for example a full-height viewport), SAVE pads the PNG by the space they need, equally on both sides so the viewport stays centred: the 28×40 example saves as 768×854. The canvas display shows the same padded image. Shape coordinates don't change.
+- **Ticks always point outward** from the border, in the border's muted red, sized like the pixel rulers: 8px long, or 4px for the minor ticks when `MAJOR n` is given. Top and left edges by default; `ALL` adds bottom and right.
+- **They are saved.** When the border is too close to the canvas edge for the ticks (for example a full-height viewport), SAVE pads the PNG by the space they need, equally on both sides so the viewport stays centred: the 28×40 example with labels saves as 768×808. The canvas display shows the same padded image. Shape coordinates don't change.
 - **Panel button.** Once TICKS is set, the Rulers button becomes a Ticks button (same as `TICKS ON/OFF`), and the on-screen pixel rulers are hidden while ticks show.
 - Without `SIZE`, GRID and TICKS spacing are pixels (decimals allowed). Dropping `SIZE` later turns unit spacings back into the pixels they were.
 - BATCH output never includes ticks. SAVE_PROJECT / LOAD_PROJECT keep the viewport, its SIZE, the grid and the ticks.

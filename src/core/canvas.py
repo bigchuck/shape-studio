@@ -229,8 +229,8 @@ class Canvas:
     # Viewport ticks
     # ------------------------------------------------------------------
 
-    TICK_MAJOR = 30
-    TICK_MINOR = 15
+    TICK_MAJOR = 8          # same lengths and font as the pixel rulers
+    TICK_MINOR = 4
     TICK_COLOR = (180, 60, 60)      # same muted red as the viewport border
 
     def ticks_active(self):
@@ -242,7 +242,7 @@ class Canvas:
     @staticmethod
     def _tick_font():
         try:
-            return ImageFont.truetype("arial.ttf", 11)
+            return ImageFont.truetype("arial.ttf", 9)
         except Exception:
             return ImageFont.load_default()
 
