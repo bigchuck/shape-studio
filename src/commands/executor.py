@@ -42,6 +42,8 @@ class CommandExecutor:
         self.stash = {}
         # Batch index - set during batch execution so STORE can coincide with PNG name
         self._batch_index = None
+        # How many execute() calls are running (nested by RUN/BATCH)
+        self._exec_depth = 0
         # Last storage name assigned by _execute_proc (may differ from requested
         # name after collision resolution); read by template executor to patch params
         self._last_storage_name = None
@@ -150,9 +152,20 @@ class CommandExecutor:
         }
 
         if command in handlers:
-            return handlers[command](cmd_dict, command_text)
+            # Depth > 0 means the command came from RUN/BATCH/a template,
+            # not straight from the user
+            self._exec_depth += 1
+            try:
+                return handlers[command](cmd_dict, command_text)
+            finally:
+                self._exec_depth -= 1
         else:
             raise ValueError(f"Unknown command: {command}")
+
+    def _typed_by_user(self):
+        """True for a command the user typed (or a panel button ran) -
+        not one run by RUN, BATCH, a template or REPLAY"""
+        return self._exec_depth <= 1 and self.replay_state is None
             
     def _execute_line(self, cmd_dict, command_text):
         """Execute LINE command on active canvas"""
@@ -893,14 +906,19 @@ class CommandExecutor:
             raise ValueError(f"Clearing {target} canvas requires ALL keyword for safety. "
                            f"Use: CLEAR {target} ALL")
         
-        if target == 'WIP':
-            self.wip_canvas.clear()
-            self.wip_shapes.clear()
-            return "WIP canvas cleared"
-        else:  # MAIN
-            self.main_canvas.clear()
-            self.main_shapes.clear()
-            return "MAIN canvas cleared"
+        # Typed by the user, the canvas also returns to its startup
+        # overlays (viewport, SIZE, ticks and markers removed, default
+        # grid). Inside RUN/BATCH/templates only the shapes go, so a
+        # template's CLEAR doesn't undo the user's GRID/VIEWPORT setup.
+        reset = self._typed_by_user()
+        canvas = self.wip_canvas if target == 'WIP' else self.main_canvas
+        canvas.clear()
+        (self.wip_shapes if target == 'WIP' else self.main_shapes).clear()
+        if reset:
+            canvas.reset_overlays()
+            return f"{target} canvas cleared (viewport, ticks and markers removed, default grid)"
+        canvas.redraw()
+        return f"{target} canvas cleared"
         
     def _execute_info(self, cmd_dict, command_text):
         """Execute INFO command - show detailed shape information"""

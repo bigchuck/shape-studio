@@ -108,6 +108,19 @@ class Canvas:
         if self.show_grid:
             self._draw_grid_on_canvas(self.draw)
         
+    def reset_overlays(self):
+        """Back to startup overlays: no viewport, SIZE, ticks or markers,
+        default grid (on, config spacing in px). Pixel rulers untouched."""
+        self.viewport = None
+        self.viewport_size = None
+        self.ticks = None
+        self.show_ticks = True
+        self.markers = None
+        self.show_grid = True
+        self.grid_spacing = float(config.canvas.grid_spacing)
+        self.grid_unit = 'px'
+        self.redraw()
+
     def get_shapes(self):
         """Return list of all shapes"""
         return self.shapes

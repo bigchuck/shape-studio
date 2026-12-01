@@ -271,6 +271,8 @@ LIST PRESET dynamic_polygon   # built-in presets for dynamic_polygon
 LIST EXECUTABLES <file>       # executables defined in a script file
 ```
 
+Clearing a canvas you type at the prompt also resets that canvas to its startup look: VIEWPORT (and its SIZE), TICKS and MARKERS are removed and the grid comes back on at the default spacing. Inside RUN, BATCH or a template, CLEAR only removes the shapes, so a template's `CLEAR MAIN ALL` doesn't undo your `GRID OFF` or viewport setup.
+
 ---
 
 ## Moving Shapes Between Canvases
