@@ -336,11 +336,11 @@ LOAD xfer/pair                     # a, b and the group pair
 ## Saving PNGs
 
 ```
-SAVE <filename>        # saves MAIN canvas as PNG to output/ directory
+SAVE <filename>        # saves the ACTIVE canvas as PNG to output/ directory
                        # .png extension added automatically if omitted
 ```
 
-Note: SAVE always saves **MAIN**, regardless of which canvas is active.
+SAVE writes whichever canvas is active, WIP or MAIN (`SWITCH` first to choose). The grid and viewport border are drawn into the image, so they are saved; viewport TICKS are saved too, with the PNG padded where they need room (see VIEWPORT below).
 
 ---
 
@@ -357,14 +357,17 @@ LOAD_PROJECT <filename>      # restores full session
 
 ## GRID — Background Grid
 
-The light-gray background grid is shown on both WIP and MAIN. **It is drawn into the canvas image, so SAVE includes it**; run `GRID OFF` before saving if you want a clean PNG. The Grid button toggles it; the GRID command also sets the line spacing.
+The light-gray background grid is shown on both WIP and MAIN. **It is drawn into the canvas image, so SAVE includes it**; run `GRID OFF` before saving if you want a clean PNG. The Grid button does the same as typing `GRID ON` / `GRID OFF` (both canvases); the GRID command also sets the line spacing.
 
 ```
 GRID 32                # lines every 32px (also turns the grid on)
+GRID 19.2              # decimals are fine - lines don't drift
 GRID 128               # back to the default
 GRID OFF               # hide (GRID ON to show again)
 GRID                   # report current state and spacing
 ```
+
+When a viewport is set, the grid starts at the viewport's top-left corner instead of the canvas corner. When the viewport has a `SIZE`, the spacing counts those units — `GRID 1` is a one-inch grid on a canvas given in inches (see VIEWPORT below).
 
 The startup spacing is `canvas.grid_spacing` in `config.json`. SAVE_PROJECT records the spacing and LOAD_PROJECT restores it.
 
@@ -372,7 +375,7 @@ The startup spacing is `canvas.grid_spacing` in `config.json`. SAVE_PROJECT reco
 
 ## VIEWPORT — Composition Guide
 
-VIEWPORT draws a centered border on the canvas display to help you frame a composition — useful when you have a physical canvas of a specific aspect ratio in mind. It appears on both WIP and MAIN displays. **It does not affect saved PNGs.**
+VIEWPORT draws a centered border on the canvas to help you frame a composition — useful when you have a physical canvas of a specific aspect ratio in mind. It appears on both WIP and MAIN, and is drawn into the canvas, so SAVE includes it.
 
 ```
 VIEWPORT 538,768       # absolute pixels (width, height), centered on 768×768
@@ -382,6 +385,26 @@ VIEWPORT OFF           # remove the guide
 ```
 
 Any value containing a decimal point is treated as a ratio multiplier against 768.
+
+### Physical size, grid and ticks
+
+Add `SIZE <w>,<h>` to say what real canvas the viewport stands for, in any unit. GRID and TICKS spacing then count in those units, starting from the viewport's top-left corner:
+
+```
+VIEWPORT .7,1. SIZE 28,40     # a 28"×40" canvas → 19.2 px per inch
+GRID 1                        # 1-inch grid, lined up with the viewport edge
+TICKS 1 MAJOR 4 LABELS        # inch ticks, every 4th long and numbered (0, 4, 8 …)
+TICKS .5 ALL                  # half-inch ticks on all four edges
+TICKS OFF                     # hide (TICKS ON, or the Ticks button, to show)
+TICKS                         # report settings
+```
+
+- **Ticks always point outward** from the border, in the border's muted red: 30px long, or 15px for the minor ticks when `MAJOR n` is given. Top and left edges by default; `ALL` adds bottom and right.
+- **They are saved.** When the border is too close to the canvas edge for the ticks (for example a full-height viewport), SAVE pads the PNG by the space they need, equally on both sides so the viewport stays centred: the 28×40 example saves as 768×854. The canvas display shows the same padded image. Shape coordinates don't change.
+- **Panel button.** Once TICKS is set, the Rulers button becomes a Ticks button (same as `TICKS ON/OFF`), and the on-screen pixel rulers are hidden while ticks show.
+- Without `SIZE`, GRID and TICKS spacing are pixels (decimals allowed). Dropping `SIZE` later turns unit spacings back into the pixels they were.
+- BATCH output never includes ticks. SAVE_PROJECT / LOAD_PROJECT keep the viewport, its SIZE, the grid and the ticks.
+- Each axis has its own scale (538/28 across, 768/40 down), so the last tick lands exactly on the border even though the viewport is rounded to whole pixels.
 
 ---
 
@@ -1080,7 +1103,7 @@ LOAD  <name> [AS <new>]
 REGEN <output path> [AS <new>]   # rebuild a BATCH image's shapes from runs.jsonl
 
 # Saving
-SAVE <filename>                  # MAIN canvas → output/ as PNG
+SAVE <filename>                  # active canvas → output/ as PNG
 SAVE_PROJECT <name>              # full session → projects/
 LOAD_PROJECT <name>
 
@@ -1097,11 +1120,12 @@ HELP [<command>]
 HOLLOW [<name>] [RIM=min,max] [HOLLOWS=min,max] [WALL=min,max] [SPREAD=s] [BREAKOUT=p] [PLUG=p] [GAP=min,max] [ROUGH=px]
 
 # Grid (included in SAVE output; GRID OFF for a clean PNG)
-GRID <spacing> | GRID ON | GRID OFF
+GRID <spacing> | GRID ON | GRID OFF     # px, or SIZE units; decimals ok
 
-# Viewport guide (display only, not in PNG)
-VIEWPORT <w>,<h>    # pixels or ratios (e.g. 0.7,1.0)
+# Viewport guide (border and ticks are saved in the PNG)
+VIEWPORT <w>,<h> [SIZE <w>,<h>]    # pixels or ratios (e.g. 0.7,1.0); SIZE = real units
 VIEWPORT OFF
+TICKS <spacing> [MAJOR <n>] [LABELS] [ALL] | TICKS ON | TICKS OFF
 
 # Scripting
 RUN   <file.json> <executable>

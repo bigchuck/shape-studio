@@ -361,10 +361,7 @@ class ShapeStudioUI:
                 text=f"Active: MAIN{ww_text} | up/dn for history | ESC/F11 = fullscreen"
             )
 
-        if self.executor.active_canvas.show_grid:
-            self.grid_btn.config(text="Grid: ON", bg='lightgreen')
-        else:
-            self.grid_btn.config(text="Grid: OFF", bg='lightgray')
+        self._update_toggle_buttons()
 
     def _update_replay_prompt(self):
         """Update the command label to reflect replay mode state."""
@@ -381,24 +378,53 @@ class ShapeStudioUI:
                 text="Command:", fg='black', bg=self.root.cget('bg')
             )
         
-    def _toggle_rulers(self):
-        """Toggle ruler visibility"""
-        state = self.executor.active_canvas.toggle_rulers()
-        if state:
-            self.ruler_btn.config(text="Rulers: ON", bg='lightgreen')
+    def _ticks_configured(self):
+        c = self.executor.active_canvas
+        return bool(c.ticks and c.viewport)
+
+    def _update_toggle_buttons(self):
+        """Rulers/Ticks and Grid buttons reflect the active canvas"""
+        c = self.executor.active_canvas
+        if self._ticks_configured():
+            on, name = c.show_ticks, "Ticks"
         else:
-            self.ruler_btn.config(text="Rulers: OFF", bg='lightgray')
-        self._update_canvas_display()
-        
-    def _toggle_grid(self):
-        """Toggle grid visibility"""
-        state = self.executor.active_canvas.toggle_grid()
-        if state:
+            on, name = c.show_rulers, "Rulers"
+        self.ruler_btn.config(text=f"{name}: {'ON' if on else 'OFF'}",
+                              bg='lightgreen' if on else 'lightgray')
+        if c.show_grid:
             self.grid_btn.config(text="Grid: ON", bg='lightgreen')
         else:
             self.grid_btn.config(text="Grid: OFF", bg='lightgray')
+
+    def _run_panel_command(self, command):
+        """Run a command for a panel button, logged like a typed one"""
+        self.command_counter += 1
+        self._log_command(f"[{self.command_counter}] {command}")
+        try:
+            result = self.executor.execute(command)
+            if result:
+                self._log_output(f"    >> {result}")
+        except Exception as e:
+            self._log_output(f"    !! {e}")
+        self._update_toggle_buttons()
         self._update_canvas_display()
-        
+
+    def _toggle_rulers(self):
+        """Rulers button: toggles the viewport ticks once TICKS is set
+        (as TICKS ON/OFF), otherwise the on-screen pixel rulers"""
+        if self._ticks_configured():
+            on = self.executor.active_canvas.show_ticks
+            self._run_panel_command("TICKS OFF" if on else "TICKS ON")
+            return
+        self.executor.active_canvas.toggle_rulers()
+        self._update_toggle_buttons()
+        self._update_canvas_display()
+
+    def _toggle_grid(self):
+        """Grid button: same as typing GRID ON/OFF (both canvases)"""
+        on = self.executor.active_canvas.show_grid
+        self._run_panel_command("GRID OFF" if on else "GRID ON")
+
     def _execute_command(self, event=None):
         """Execute the command from input field"""
         command = self.command_input.get().strip()

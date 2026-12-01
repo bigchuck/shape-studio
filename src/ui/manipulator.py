@@ -91,19 +91,21 @@ class CanvasManipulator:
         return self.executor.get_active_shapes()
 
     def _margin(self):
-        return 30 if self.executor.active_canvas.show_rulers else 0
+        """(x, y) offset of the canvas inside the displayed image - the
+        pixel-ruler margin, or the padding made for viewport ticks"""
+        return self.executor.active_canvas.display_offset()
 
     def _zoom(self):
         return self.ui.zoom_level
 
     def _to_canvas(self, event):
-        z, m = self._zoom(), self._margin()
-        return (self.widget.canvasx(event.x) / z - m,
-                self.widget.canvasy(event.y) / z - m)
+        z, (mx, my) = self._zoom(), self._margin()
+        return (self.widget.canvasx(event.x) / z - mx,
+                self.widget.canvasy(event.y) / z - my)
 
     def _to_widget(self, pt):
-        z, m = self._zoom(), self._margin()
-        return (pt[0] + m) * z, (pt[1] + m) * z
+        z, (mx, my) = self._zoom(), self._margin()
+        return (pt[0] + mx) * z, (pt[1] + my) * z
 
     def _screen_dist(self, event, pt):
         wx, wy = self._to_widget(pt)

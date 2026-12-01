@@ -132,6 +132,7 @@ class CommandExecutor:
             'WORKWITH': self._execute_workwith,
             'VIEWPORT': self._execute_viewport,
             'GRID': self._execute_grid,
+            'TICKS': self._execute_ticks,
             'CONFIG': self._execute_config,
             'DEFORM': self._execute_deform,
             'COMPOSE': self._execute_compose,
@@ -580,36 +581,123 @@ class CommandExecutor:
         if show is None:
             c = self.active_canvas
             state = 'ON' if c.show_grid else 'OFF'
-            return f"Grid {state}, spacing {c.grid_spacing}px"
+            return f"Grid {state}, spacing {self._spacing_text(c, c.grid_spacing, c.grid_unit)}"
+
+        if spacing is not None:
+            unit = 'unit' if self.active_canvas.px_per_unit() else 'px'
+            step = self.active_canvas.step_px(spacing, unit)
+            if min(step) < 4:
+                raise ValueError(f"GRID spacing is only {min(step):.1f}px - use 4px or more")
+            if unit == 'px' and spacing > 768:
+                raise ValueError("GRID spacing must be 768 pixels or less")
 
         for c in canvases:
             c.show_grid = show
             if spacing is not None:
                 c.grid_spacing = spacing
+                c.grid_unit = unit
             c.redraw()
 
         if not show:
             return "Grid off on both canvases"
-        return f"Grid on, spacing {self.active_canvas.grid_spacing}px on both canvases"
+        c = self.active_canvas
+        return f"Grid on, spacing {self._spacing_text(c, c.grid_spacing, c.grid_unit)} on both canvases"
+
+    @staticmethod
+    def _spacing_text(canvas, spacing, unit):
+        """'1 unit (19.2px)' or '19.2px'"""
+        num = f"{round(spacing, 4):g}"
+        if unit == 'unit':
+            step = canvas.step_px(spacing, unit)
+            if step is None:
+                return f"{num} unit(s) (needs VIEWPORT SIZE)"
+            px = f"{round(step[0], 2):g}" if abs(step[0] - step[1]) < 0.05 \
+                else f"{round(step[0], 2):g}×{round(step[1], 2):g}"
+            return f"{num} unit{'s' if spacing != 1 else ''} ({px}px)"
+        return f"{num}px"
+
+    def _execute_ticks(self, cmd_dict, command_text):
+        """Execute TICKS command - tick marks outward from the viewport
+        border, on both canvases. Spacing counts viewport units when the
+        viewport has a SIZE, pixels otherwise. Ticks are saved by SAVE."""
+        show = cmd_dict['show']
+        spacing = cmd_dict.get('spacing')
+        canvases = (self.wip_canvas, self.main_canvas)
+        c = self.active_canvas
+
+        if show is None:
+            if not c.ticks:
+                return "Ticks not set - TICKS <spacing> [MAJOR <n>] [LABELS] [ALL]"
+            return f"Ticks {'ON' if c.show_ticks else 'OFF'}, {self._ticks_text(c)}"
+
+        if spacing is None:
+            if show and not c.ticks:
+                raise ValueError("No ticks set yet - use TICKS <spacing> first")
+            for cv in canvases:
+                cv.show_ticks = show
+            return f"Ticks {'on' if show else 'off'} on both canvases"
+
+        if c.viewport is None:
+            raise ValueError("TICKS needs a viewport - set one with VIEWPORT <w>,<h> [SIZE <w>,<h>]")
+        unit = 'unit' if c.px_per_unit() else 'px'
+        step = c.step_px(spacing, unit)
+        if min(step) < 2:
+            raise ValueError(f"TICKS spacing is only {min(step):.1f}px - use 2px or more")
+        ticks = {'spacing': spacing, 'unit': unit, 'major': cmd_dict.get('major'),
+                 'labels': bool(cmd_dict.get('labels')), 'all': bool(cmd_dict.get('all'))}
+        for cv in canvases:
+            cv.ticks = dict(ticks)
+            cv.show_ticks = True
+        return f"Ticks on, {self._ticks_text(c)} on both canvases"
+
+    def _ticks_text(self, c):
+        t = c.ticks
+        parts = [f"every {self._spacing_text(c, t['spacing'], t['unit'])}"]
+        if t.get('major'):
+            parts.append(f"major every {t['major']}")
+        if t.get('labels'):
+            parts.append("labels")
+        parts.append("all edges" if t.get('all') else "top+left")
+        if c.viewport is None:
+            parts.append("hidden until a VIEWPORT is set")
+        return ', '.join(parts)
 
     def _execute_viewport(self, cmd_dict, command_text):
-        """Execute VIEWPORT command - set or clear viewport border on both canvases"""
+        """Execute VIEWPORT command - set or clear viewport border on both canvases.
+
+        SIZE <w>,<h> gives the physical size the viewport stands for; GRID
+        and TICKS spacing then count those units. When the units go away
+        (no SIZE, or OFF), unit spacings turn into the pixels they were,
+        so the grid looks the same."""
         w = cmd_dict['width']
         h = cmd_dict['height']
+        size = cmd_dict.get('size')
+        if size is not None:
+            size = tuple(size)
+
+        for c in (self.wip_canvas, self.main_canvas):
+            ppu = c.px_per_unit()
+            if ppu is not None and size is None:
+                if c.grid_unit == 'unit':
+                    c.grid_spacing = round(c.grid_spacing * ppu[0], 3)
+                    c.grid_unit = 'px'
+                if c.ticks and c.ticks['unit'] == 'unit':
+                    c.ticks['spacing'] = round(c.ticks['spacing'] * ppu[0], 3)
+                    c.ticks['unit'] = 'px'
+            c.viewport = None if w is None else (w, h)
+            c.viewport_size = None if w is None else size
+            c.redraw()
 
         if w is None:
-            self.wip_canvas.viewport = None
-            self.main_canvas.viewport = None
-            self.wip_canvas.redraw()
-            self.main_canvas.redraw()
             return "Viewport border cleared"
+        msg = f"Viewport set to {w}×{h}px on both canvases"
+        if size is not None:
+            ppu = self.active_canvas.px_per_unit()
+            fmt = lambda v: f"{round(v, 4):g}"
+            msg += (f", size {fmt(size[0])}×{fmt(size[1])} "
+                    f"({fmt(round(ppu[0], 3))} px/unit across, {fmt(round(ppu[1], 3))} down)")
+        return msg
 
-        self.wip_canvas.viewport  = (w, h)
-        self.main_canvas.viewport = (w, h)
-        self.wip_canvas.redraw()
-        self.main_canvas.redraw()
-        return f"Viewport set to {w}×{h}px on both canvases"
-        
     def _execute_switch(self, cmd_dict, command_text):
         """Execute SWITCH command - change active canvas"""
         target = cmd_dict['target']
@@ -865,14 +953,14 @@ class CommandExecutor:
         return "\n".join(info)
         
     def _execute_save(self, cmd_dict, command_text):
-        """Execute SAVE command - always saves MAIN canvas"""
+        """Execute SAVE command - saves the active canvas (WIP or MAIN),
+        viewport ticks included"""
         filename = cmd_dict['filename']
         filepath = os.path.join(config.paths.output, filename)
-        
-        # Always save the MAIN canvas
-        self.main_canvas.save(filepath)
-        
-        return f"Saved MAIN canvas to {filepath}"
+
+        self.active_canvas.save(filepath)
+
+        return f"Saved {self.active_canvas_name} canvas to {filepath}"
     
     def _execute_store(self, cmd_dict, command_text):
         """Execute STORE command - save shape to object store"""
@@ -1227,7 +1315,13 @@ class CommandExecutor:
             'canvas_settings': {
                 'show_grid': self.wip_canvas.show_grid,
                 'grid_spacing': self.wip_canvas.grid_spacing,
-                'show_rulers': self.wip_canvas.show_rulers
+                'grid_unit': self.wip_canvas.grid_unit,
+                'show_rulers': self.wip_canvas.show_rulers,
+                'viewport': list(self.wip_canvas.viewport) if self.wip_canvas.viewport else None,
+                'viewport_size': (list(self.wip_canvas.viewport_size)
+                                  if self.wip_canvas.viewport_size else None),
+                'ticks': self.wip_canvas.ticks,
+                'show_ticks': self.wip_canvas.show_ticks,
             },
             'active_canvas': self.active_canvas_name
         }
@@ -1278,13 +1372,21 @@ class CommandExecutor:
         
         # Restore canvas settings
         settings = project_data.get('canvas_settings', {})
-        self.wip_canvas.show_grid = settings.get('show_grid', True)
-        self.wip_canvas.show_rulers = settings.get('show_rulers', True)
-        self.main_canvas.show_grid = settings.get('show_grid', True)
-        spacing = int(settings.get('grid_spacing', config.canvas.grid_spacing))
-        self.wip_canvas.grid_spacing = spacing
-        self.main_canvas.grid_spacing = spacing
-        self.main_canvas.show_rulers = settings.get('show_rulers', True)
+        # (older projects have no viewport/ticks keys - defaults apply)
+        spacing = float(settings.get('grid_spacing', config.canvas.grid_spacing))
+        viewport = settings.get('viewport')
+        vp_size = settings.get('viewport_size')
+        ticks = settings.get('ticks')
+        for c in (self.wip_canvas, self.main_canvas):
+            c.show_grid = settings.get('show_grid', True)
+            c.show_rulers = settings.get('show_rulers', True)
+            c.grid_spacing = spacing
+            c.grid_unit = settings.get('grid_unit', 'px')
+            c.viewport = tuple(viewport) if viewport else None
+            c.viewport_size = tuple(vp_size) if vp_size else None
+            c.ticks = dict(ticks) if ticks else None
+            c.show_ticks = settings.get('show_ticks', True)
+            c.redraw()
         
         # Restore active canvas
         active = project_data.get('active_canvas', 'WIP')
@@ -1596,7 +1698,7 @@ class CommandExecutor:
                     # Save output PNG
                     output_file = output_dir / f"{Path(exec_prefix).name}_{i:04d}.png"
                     output_file.parent.mkdir(parents=True, exist_ok=True)
-                    save_canvas.save(str(output_file))
+                    save_canvas.save(str(output_file), ticks=False)
                     self._batch_index = None
                     image['png'] = output_file.name
                     successful += 1
@@ -1767,7 +1869,7 @@ class CommandExecutor:
             fd, tmp = tempfile.mkstemp(suffix='.png')
             os.close(fd)
             try:
-                save_canvas.save(tmp)
+                save_canvas.save(tmp, ticks=False)
                 with Image.open(original_png) as a, Image.open(tmp) as b:
                     a, b = a.convert('RGB'), b.convert('RGB')
                     if a.size != b.size or ImageChops.difference(a, b).getbbox() is not None:
@@ -1882,7 +1984,7 @@ class CommandExecutor:
                 
                 output_path = output_dir / f"{Path(output_prefix).name}_{i:04d}.png"
                 output_path.parent.mkdir(parents=True, exist_ok=True)
-                save_canvas.save(str(output_path))
+                save_canvas.save(str(output_path), ticks=False)
                 self._batch_index = None
                 
                 successful += 1
@@ -1974,7 +2076,7 @@ class CommandExecutor:
                 # Save the current state
                 output_path = output_dir / f"{Path(output_prefix).name}_{i:04d}.png"
                 output_path.parent.mkdir(parents=True, exist_ok=True)
-                save_canvas.save(str(output_path))
+                save_canvas.save(str(output_path), ticks=False)
                 self._batch_index = None
                 
                 successful += 1
@@ -2805,6 +2907,7 @@ class CommandExecutor:
             'WORKWITH': self._execute_workwith,
             'VIEWPORT': self._execute_viewport,
             'GRID': self._execute_grid,
+            'TICKS': self._execute_ticks,
             'CONFIG': self._execute_config,
             'DEFORM': self._execute_deform,
             'COMPOSE': self._execute_compose,

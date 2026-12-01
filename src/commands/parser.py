@@ -60,6 +60,7 @@ class CommandParser:
             'WORKWITH': self._parse_workwith,
             'VIEWPORT': self._parse_viewport,
             'GRID': self._parse_grid,
+            'TICKS': self._parse_ticks,
             'DEFORM': self._parse_deform,
             'CONFIG': self._parse_config,
             'COMPOSE': self._parse_compose,
@@ -361,8 +362,9 @@ class CommandParser:
     def _parse_grid(self, parts):
         """Parse GRID command: GRID | GRID ON | GRID OFF | GRID <spacing>
 
-        Bare GRID reports the current state. A spacing (pixels) also
-        turns the grid on.
+        Bare GRID reports the current state. A spacing also turns the grid
+        on; it may be a decimal, and counts viewport units when the
+        viewport has a SIZE (pixels otherwise) - the executor decides.
         """
         if len(parts) < 2:
             return {'command': 'GRID', 'show': None, 'spacing': None}
@@ -374,24 +376,85 @@ class CommandParser:
         if arg == 'OFF':
             return {'command': 'GRID', 'show': False, 'spacing': None}
         try:
-            spacing = int(parts[1])
+            spacing = float(parts[1])
         except ValueError:
-            raise ValueError("GRID requires ON, OFF, or an integer spacing in pixels")
-        if spacing < 4 or spacing > 768:
-            raise ValueError("GRID spacing must be between 4 and 768 pixels")
+            raise ValueError("GRID requires ON, OFF, or a spacing (px, or units with VIEWPORT SIZE)")
+        if spacing <= 0:
+            raise ValueError("GRID spacing must be positive")
         return {'command': 'GRID', 'show': True, 'spacing': spacing}
 
+    def _parse_ticks(self, parts):
+        """Parse TICKS command:
+            TICKS                                   - report state
+            TICKS ON | OFF                          - show/hide
+            TICKS <spacing> [MAJOR <n>] [LABELS] [ALL]
+
+        Spacing counts viewport units when the viewport has a SIZE,
+        pixels otherwise (the executor decides).
+        """
+        if len(parts) < 2:
+            return {'command': 'TICKS', 'show': None, 'spacing': None}
+        arg = parts[1].upper()
+        if arg in ('ON', 'OFF'):
+            if len(parts) > 2:
+                raise ValueError(f"TICKS {arg} takes no further arguments")
+            return {'command': 'TICKS', 'show': arg == 'ON', 'spacing': None}
+        try:
+            spacing = float(parts[1])
+        except ValueError:
+            raise ValueError("TICKS requires ON, OFF, or a spacing: TICKS <n> [MAJOR <m>] [LABELS] [ALL]")
+        if spacing <= 0:
+            raise ValueError("TICKS spacing must be positive")
+        result = {'command': 'TICKS', 'show': True, 'spacing': spacing,
+                  'major': None, 'labels': False, 'all': False}
+        i = 2
+        while i < len(parts):
+            word = parts[i].upper()
+            if word == 'MAJOR':
+                if i + 1 >= len(parts):
+                    raise ValueError("MAJOR needs a count: MAJOR <n>")
+                try:
+                    major = int(parts[i + 1])
+                except ValueError:
+                    raise ValueError("MAJOR must be a whole number of ticks")
+                if major < 2:
+                    raise ValueError("MAJOR must be 2 or more")
+                result['major'] = major
+                i += 2
+            elif word == 'LABELS':
+                result['labels'] = True
+                i += 1
+            elif word == 'ALL':
+                result['all'] = True
+                i += 1
+            else:
+                raise ValueError(f"Unknown TICKS option '{parts[i]}' (MAJOR <n>, LABELS, ALL)")
+        return result
+
     def _parse_viewport(self, parts):
-        """Parse VIEWPORT command: VIEWPORT <w>,<h> | VIEWPORT OFF
+        """Parse VIEWPORT command: VIEWPORT <w>,<h> [SIZE <uw>,<uh>] | VIEWPORT OFF
 
         Values >= 1 are treated as absolute pixels.
         Values 0 < v < 1 are treated as ratio multipliers against 768.
+        SIZE gives the physical size the viewport stands for (any unit),
+        which GRID and TICKS spacing then count in.
         VIEWPORT OFF or bare VIEWPORT clears the border.
         """
         CANVAS_SIZE = 768
 
         if len(parts) < 2 or parts[1].upper() == 'OFF':
-            return {'command': 'VIEWPORT', 'width': None, 'height': None}
+            return {'command': 'VIEWPORT', 'width': None, 'height': None, 'size': None}
+
+        size = None
+        if len(parts) > 2:
+            if parts[2].upper() != 'SIZE' or len(parts) != 4 or ',' not in parts[3]:
+                raise ValueError("VIEWPORT requires: VIEWPORT <w>,<h> [SIZE <width>,<height>]")
+            try:
+                size = tuple(float(v) for v in parts[3].split(',', 1))
+            except ValueError:
+                raise ValueError("VIEWPORT SIZE width and height must be numbers")
+            if size[0] <= 0 or size[1] <= 0:
+                raise ValueError("VIEWPORT SIZE must be positive")
 
         raw = parts[1]
         if ',' not in raw:
@@ -427,7 +490,7 @@ class CommandParser:
                 f"VIEWPORT dimensions cannot exceed canvas size ({CANVAS_SIZE}px)"
             )
 
-        return {'command': 'VIEWPORT', 'width': w_px, 'height': h_px}
+        return {'command': 'VIEWPORT', 'width': w_px, 'height': h_px, 'size': size}
 
     LOG_SUBCOMMANDS = ('LIST', 'SHOW', 'DIFF', 'VARYING', 'REPORT')
 
