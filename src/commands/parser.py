@@ -71,6 +71,7 @@ class CommandParser:
             'HIGH':   self._parse_high,
             'IMPORT': self._parse_import,
             'HOLLOW': self._parse_hollow,
+            'FUSE': self._parse_fuse,
             'UNHOLLOW': self._parse_unhollow,
             'RIGID': self._parse_rigid,
             'LOG': self._parse_log,
@@ -1395,6 +1396,15 @@ class CommandParser:
             'name': name,
             'overrides': overrides,
         }
+
+    def _parse_fuse(self, parts):
+        """Parse FUSE command: FUSE [<group>]
+
+        The name may be omitted when WORKWITH is set.
+        """
+        if len(parts) > 2:
+            raise ValueError("Usage: FUSE [<group>]")
+        return {'command': 'FUSE', 'name': parts[1] if len(parts) == 2 else None}
 
     def _parse_unhollow(self, parts):
         """Parse UNHOLLOW command: UNHOLLOW [<name>]

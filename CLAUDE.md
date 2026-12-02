@@ -15,6 +15,7 @@ venv\Scripts\python main.py                     # run the app (or _run.bat)
 venv\Scripts\python test_manipulation.py        # main test suite (Tk UI driven with simulated events)
 venv\Scripts\python test_unhollow.py            # HOLLOW/UNHOLLOW (slow: hollows many random shapes)
 venv\Scripts\python test_batch_on.py            # BATCH ... ON (temp script; writes then removes output/_test_batch_on)
+venv\Scripts\python test_fuse.py                # FUSE (union geometry, holes, HOLLOW on fused shapes)
 venv\Scripts\python test_config.py              # config tests; set PYTHONIOENCODING=utf-8 or it crashes printing box chars
 venv\Scripts\python tools/runlog.py list|show|diff|varying|report   # analyse BATCH run logs (output/<dir>/runs.jsonl)
 ```

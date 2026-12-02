@@ -193,6 +193,34 @@ HELP = {
             "  UNGROUP mygroup"
         ),
     },
+    'FUSE': {
+        'synopsis': 'Merge a group of overlapping polygons into one polygon',
+        'usage': (
+            "FUSE [<group>]\n"
+            "\n"
+            "  group      Group to merge (optional if WORKWITH is set)\n"
+            "\n"
+            "The group and its members are replaced by one polygon with\n"
+            "the group's name: the outline around all of them. Corners stay\n"
+            "exact - original vertices and the points where edges cross.\n"
+            "Gaps enclosed between members become holes, as do member holes\n"
+            "nothing covers. Nested groups are merged too.\n"
+            "\n"
+            "Style comes from the group (COLOR/FILL/WIDTH the group first);\n"
+            "the z-order is the lowest member's. UNDO brings the group back.\n"
+            "\n"
+            "Refused when the group holds lines, or when the members don't\n"
+            "all overlap into one piece (touching along an edge or at a\n"
+            "point is not overlapping).\n"
+            "\n"
+            "A fused shape with holes can still be hollowed (once).\n"
+            "\n"
+            "Example:\n"
+            "  GROUP g s1 s2 s3\n"
+            "  FILL g black\n"
+            "  FUSE g"
+        ),
+    },
     'EXTRACT': {
         'synopsis': 'Remove a single member from a group',
         'usage': (
@@ -875,7 +903,8 @@ HELP = {
             "\n"
             "Defaults come from config.json 'hollow'. Hollows that do not break\n"
             "out become holes. A shape can be hollowed only once -\n"
-            "UNHOLLOW it to hollow it again.\n"
+            "UNHOLLOW it to hollow it again. Holes the shape already has\n"
+            "(e.g. from FUSE) are kept, with a rim around them too.\n"
             "\n"
             "Examples:\n"
             "  HOLLOW s1\n"
@@ -898,8 +927,9 @@ HELP = {
             "\n"
             "Without a saved outline (shapes hollowed before UNHOLLOW\n"
             "existed, or reshaped by RIGID after hollowing) it is a best\n"
-            "guess: the holes are removed and each break-out channel is\n"
-            "closed with a straight line across its mouth.\n"
+            "guess: the holes HOLLOW made are removed (holes from before,\n"
+            "e.g. FUSE, stay) and each break-out channel is closed with a\n"
+            "straight line across its mouth.\n"
             "\n"
             "Style is left as it is. Afterwards the shape can be hollowed\n"
             "again.\n"

@@ -37,8 +37,8 @@ _BINARY_LUT = [0] + [255] * 255
 # Raster helpers
 # ---------------------------------------------------------------------------
 
-def _rasterize(points):
-    """Polygon mask with a PAD border. Returns (mask, (x0, y0))."""
+def _rasterize(points, holes=()):
+    """Polygon mask (holes left empty) with a PAD border. Returns (mask, (x0, y0))."""
     xs = [p[0] for p in points]
     ys = [p[1] for p in points]
     x0 = int(math.floor(min(xs))) - PAD
@@ -46,7 +46,10 @@ def _rasterize(points):
     w = int(math.ceil(max(xs))) - x0 + PAD + 1
     h = int(math.ceil(max(ys))) - y0 + PAD + 1
     mask = Image.new('L', (w, h), 0)
-    ImageDraw.Draw(mask).polygon([(x - x0, y - y0) for x, y in points], fill=255)
+    draw = ImageDraw.Draw(mask)
+    draw.polygon([(x - x0, y - y0) for x, y in points], fill=255)
+    for hole in holes:
+        draw.polygon([(x - x0, y - y0) for x, y in hole], fill=0)
     return mask, (x0, y0)
 
 
@@ -595,11 +598,16 @@ def breakout(outer, hollow, gap_in, gap_out, rng, original, others):
     return cleaned
 
 
-def hollow_polygon(points, params, rng):
+def hollow_polygon(points, params, rng, holes=None):
     """Hollow a polygon.
+
+    A polygon that already has holes (e.g. a FUSE result) keeps them: the
+    hollows keep a rim from them as from the outline, break-out channels
+    don't cross them, and they come first in the returned holes.
 
     Args:
         points: Outer ring of the polygon
+        holes: Holes the polygon already has (optional)
         params: Dict with rim_min, rim_max, hollows_min, hollows_max,
                 wall_min, wall_max, spread, breakout_prob, gap_min, gap_max,
                 rough, rough_spacing, simplify, wavelength, and optional
@@ -613,10 +621,11 @@ def hollow_polygon(points, params, rng):
         ValueError: If no valid hollow could be made in this attempt
     """
     points = [tuple(p) for p in points]
+    existing = [[tuple(p) for p in h] for h in holes or []]
     rim_min, rim_max = params['rim_min'], params['rim_max']
     rough = params['rough']
 
-    mask, (x0, y0) = _rasterize(points)
+    mask, (x0, y0) = _rasterize(points, existing)
     limit = int(math.ceil(rim_max)) + 2
     depth = depth_map(mask, limit)
 
@@ -667,7 +676,7 @@ def hollow_polygon(points, params, rng):
         if rng.random() < params['breakout_prob']:
             gap_in = rng.uniform(params['gap_min'], params['gap_max'])
             gap_out = rng.uniform(params['gap_min'], params['gap_max'])
-            others = rings[:k] + rings[k + 1:]
+            others = rings[:k] + rings[k + 1:] + existing
             # A poor channel point (e.g. an edge running along the channel)
             # only needs another pick, not a whole new hollow
             for attempt in range(8):
@@ -682,6 +691,7 @@ def hollow_polygon(points, params, rng):
             holes.append(ring)
 
     holes, plugged = plug_holes(holes, len(rings), params.get('plug', 0.0), rng)
+    holes = existing + holes
 
     reason = validate_rings(outer, holes)
     if reason:

@@ -230,9 +230,28 @@ A box selection that isn't grouped is **loose**: it moves, nudges, rotates and m
 GROUP   <group_name> <shape1> <shape2> [...]
 UNGROUP <group_name>                    # dissolves group; members stay on canvas
 EXTRACT <member> FROM <group_name>      # removes one member from group
+FUSE    <group_name>                    # merges overlapping members into one polygon
 ```
 
 GROUP, MOVE, ROTATE, SCALE, RESIZE all work on group names.
+
+### FUSE — one shape from overlapping shapes
+
+FUSE replaces a group of overlapping polygons with a single polygon: the outline around all of them, under the group's name.
+
+- Corners stay sharp. The outline is built from the members' own edges, so every corner is an original vertex or a point where two edges cross. Nothing is traced or smoothed.
+- Gaps enclosed between members become holes, and so does any part of a member's hole that no other member covers.
+- Style comes from the group: `COLOR`, `FILL` or `WIDTH` the group before (or the fused shape after). The fused shape sits at the lowest member's z-order. UNDO brings the group back.
+- Nested groups are merged too.
+- Refused when the group holds a line, or when the members don't all overlap into one piece. Touching along an edge or at a single point is not overlapping. In the rare case where the merged outline would touch itself at a single point, FUSE asks you to move a member slightly.
+- A fused shape with holes can still be hollowed once; its holes are kept and the hollows keep a rim from them. UNHOLLOW returns it to the fused shape.
+
+```
+GROUP g s1 s2 s3
+FILL g black
+FUSE g
+HOLLOW g HOLLOWS=2
+```
 
 ---
 
@@ -554,6 +573,7 @@ HOLLOW [<name>] [RIM=min,max] [HOLLOWS=min,max] [WALL=min,max] [SPREAD=s] [BREAK
 - A hollow that does not break out becomes a **hole**: the background and anything behind shows through it, and its outline is drawn.
 - Each hollow breaks out at most once, so the shape always stays in one piece. With several hollows all breaking out, the walls become fingers reaching from the rim.
 - Hollowing is one level only: a hollowed shape cannot be hollowed again. Use UNHOLLOW first to try another hollow.
+- A shape that already has holes from somewhere else (e.g. FUSE) can be hollowed: its holes are kept, hollows keep a rim from them as from the outline, and break-out channels go around them.
 - Holes move with the shape under MOVE, ROTATE, SCALE, RESIZE, DEFORM and REFLECT, and are kept by STORE/LOAD, STORE POINTS (`"holes"` key) and IMPORT.
 - A break-out reshapes the outer outline only at the channel mouth; the rest of the outline is unchanged.
 
@@ -574,7 +594,7 @@ UNHOLLOW [<name>]
 Takes the hollows out again and gives the shape back its solid outline, at any later point (UNDO only reaches back through recent steps). Afterwards the shape can be hollowed again.
 
 - HOLLOW saves the outline it started from, and that saved outline follows the shape through MOVE, ROTATE, SCALE, RESIZE, REFLECT, DEFORM and STORE/LOAD. UNHOLLOW restores it exactly.
-- Shapes hollowed before UNHOLLOW existed, and shapes reshaped by RIGID after hollowing, have no saved outline. UNHOLLOW then makes a best guess: it removes the holes and closes each break-out channel with a straight line across its mouth. The result is the original silhouette with a small flat where each channel opened. Very rarely (an odd outline right next to a channel) the guess closes the wrong spot; the result message says if a break-out was left open.
+- Shapes hollowed before UNHOLLOW existed, and shapes reshaped by RIGID after hollowing, have no saved outline. UNHOLLOW then makes a best guess: it removes the holes HOLLOW made (holes the shape had before, e.g. from FUSE, stay) and closes each break-out channel with a straight line across its mouth. The result is the original silhouette with a small flat where each channel opened. Very rarely (an odd outline right next to a channel) the guess closes the wrong spot; the result message says if a break-out was left open.
 - Style (color, fill, width) is left as it is.
 
 ```
@@ -1142,6 +1162,7 @@ RESIZE [<name>] <xfactor> [yfactor]
 GROUP   <gname> s1 s2 [...]
 UNGROUP <gname>
 EXTRACT <member> FROM <gname>
+FUSE    <gname>                      # overlapping members -> one polygon
 
 # Other shape ops
 DELETE  <name> CONFIRM

@@ -146,6 +146,7 @@ class CommandExecutor:
             'IMPORT': self._execute_import,
             'HOLLOW': self._execute_hollow,
             'UNHOLLOW': self._execute_unhollow,
+            'FUSE': self._execute_fuse,
             'RIGID': self._execute_rigid,
             'LOG': self._execute_log,
             'NOTE': self._execute_note,
@@ -3078,6 +3079,7 @@ class CommandExecutor:
             'IMPORT': self._execute_import,
             'HOLLOW': self._execute_hollow,
             'UNHOLLOW': self._execute_unhollow,
+            'FUSE': self._execute_fuse,
             'RIGID': self._execute_rigid,
             'HELP': self._execute_help,
         }
@@ -3738,7 +3740,8 @@ class CommandExecutor:
         Settings come from config.hollow, overridden by the command's
         parameters. Each attempt draws fresh random choices; the command
         fails only if every attempt is rejected. Hollowing is one level:
-        a shape that has been hollowed cannot be hollowed again.
+        a shape that has been hollowed cannot be hollowed again. Holes the
+        shape already has (e.g. from FUSE) are kept and hollowed around.
         """
         import random as _random
         from src.core.hollow import hollow_polygon
@@ -3751,8 +3754,9 @@ class CommandExecutor:
         shape = shapes[name]
         if shape.attrs['type'] != 'Polygon':
             raise ValueError(f"HOLLOW only supports Polygon shapes, '{name}' is {shape.attrs['type']}")
-        if shape.attrs.get('hollow') or shape.get_holes():
-            raise ValueError(f"'{name}' is already hollowed - hollows are one level only")
+        if shape.attrs.get('hollow'):
+            raise ValueError(f"'{name}' is already hollowed - hollows are one level only "
+                             f"(UNHOLLOW it first)")
 
         params = config.hollow.to_dict()
         max_attempts = int(params.pop('max_attempts', 12))
@@ -3761,10 +3765,11 @@ class CommandExecutor:
         params['hollows_max'] = int(params['hollows_max'])
 
         points = shape.attrs['geometry']['points']
+        base_holes = shape.get_holes()
         reasons = []
         for attempt in range(max_attempts):
             try:
-                outer, holes, info = hollow_polygon(points, params, _random)
+                outer, holes, info = hollow_polygon(points, params, _random, base_holes)
                 break
             except ValueError as e:
                 reasons.append(str(e))
@@ -3779,13 +3784,15 @@ class CommandExecutor:
         original = {'points': list(points), 'holes': [list(h) for h in shape.get_holes()]}
         shape.attrs['geometry']['points'] = outer
         shape._set_holes(holes)
-        shape.attrs['hollow'] = {'params': params, **info, 'original': original}
+        # base_holes: how many of the holes were there before (they come first)
+        shape.attrs['hollow'] = {'params': params, **info, 'base_holes': len(base_holes),
+                                 'original': original}
         shape.add_history('HOLLOW', command_text)
         self.active_canvas.redraw()
 
         return (
             f"Hollowed '{name}': {info['hollows']} hollow(s), "
-            f"{info['breakouts']} break-out(s), {len(holes)} hole(s)"
+            f"{info['breakouts']} break-out(s), {len(holes) - len(base_holes)} hole(s)"
             + (f", {info['plugged']} plugged" if info.get('plugged') else "")
             + (f" after {attempt + 1} attempts" if attempt else "")
         )
@@ -3824,11 +3831,12 @@ class CommandExecutor:
             gap_max = (hollow.get('params') or {}).get('gap_max', config.hollow.gap_max)
             points, closed = close_breakouts(shape.attrs['geometry']['points'],
                                              float(gap_max), expected)
-            holes = []
+            # Holes the shape had before HOLLOW come first; keep those
+            holes = shape.get_holes()[:hollow.get('base_holes', 0)]
             how = f"best guess - closed {closed} break-out(s)"
             if expected is not None and closed < expected:
                 how += f" of {expected}; the outline may still be open"
-            dropped = len(shape.get_holes())
+            dropped = len(shape.get_holes()) - len(holes)
             if dropped:
                 how += f", removed {dropped} hole(s)"
 
@@ -3839,6 +3847,66 @@ class CommandExecutor:
         self.active_canvas.redraw()
 
         return f"Unhollowed '{name}': {how}"
+
+    def _execute_fuse(self, cmd_dict, command_text):
+        """Execute FUSE command - merge a group of overlapping polygons into
+        one polygon (see src/core/fuse.py).
+
+        The group and all its members are replaced by one Polygon under the
+        group's name, styled as the group, at the lowest member's z-order.
+        Gaps enclosed between members become holes. Refused for a group
+        holding lines, or whose members don't all overlap.
+        """
+        from src.core.fuse import fuse_polygons
+
+        name = self._resolve_shape_name(cmd_dict.get('name'))
+        shapes = self.get_active_shapes()
+        if name not in shapes:
+            raise ValueError(f"Shape '{name}' not found on {self.active_canvas_name} canvas")
+        group = shapes[name]
+        if not isinstance(group, ShapeGroup):
+            raise ValueError(f"FUSE works on groups - '{name}' is a {group.attrs['type']}. "
+                             f"GROUP the shapes to merge first")
+        parent = group.attrs['relationships']['group']
+        if parent:
+            raise ValueError(f"'{name}' is inside group '{parent}'. EXTRACT it or "
+                             f"UNGROUP '{parent}' first")
+
+        members = group.get_members(recursive=True)
+        lines = [m.name for m in members if m.attrs['type'] != 'Polygon']
+        if lines:
+            raise ValueError(f"FUSE: group '{name}' holds lines ({', '.join(lines)}); "
+                             f"only polygons can be fused. EXTRACT or DELETE them first")
+        if len(members) < 2:
+            raise ValueError(f"FUSE: group '{name}' needs at least two polygons")
+
+        outer, holes = fuse_polygons(
+            [(m.name, m.attrs['geometry']['points'], m.get_holes()) for m in members])
+
+        fused = Polygon(name, outer, holes)
+        fused.attrs['style'] = copy.deepcopy(group.attrs['style'])
+        fused.attrs['style']['z_coord'] = min(m.attrs['style']['z_coord'] for m in members)
+        fused.attrs['fused_from'] = [m.name for m in members]
+        fused.add_history('FUSE', command_text)
+
+        # Drop the group, any nested groups and the members from the canvas
+        gone = {id(group)} | {id(m) for m in members}
+        stack = [group]
+        while stack:
+            g = stack.pop()
+            for m in g.attrs['geometry']['members']:
+                if isinstance(m, ShapeGroup):
+                    gone.add(id(m))
+                    stack.append(m)
+        for key in [k for k, s in shapes.items() if id(s) in gone]:
+            del shapes[key]
+            if self.workwith == key and key != name:
+                self.workwith = None
+        shapes[name] = fused
+        self._sync_active_canvas()
+
+        return (f"Fused '{name}' ({len(members)} polygons) into one polygon: "
+                f"{len(outer)} vertices" + (f", {len(holes)} hole(s)" if holes else ""))
 
     def _execute_rigid(self, cmd_dict, command_text):
         """Execute RIGID command - put a polygon's edges on fixed directions.
