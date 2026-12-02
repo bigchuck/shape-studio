@@ -483,6 +483,7 @@ HELP = {
         'synopsis': 'Generate multiple outputs from a script',
         'usage': (
             "BATCH <count> <scriptfile> [executable] <output_prefix> [WIP|MAIN] [STORE]\n"
+            "      [ON <shape>]\n"
             "\n"
             "  count          Number of iterations\n"
             "  scriptfile     .json script in scripts directory\n"
@@ -490,12 +491,19 @@ HELP = {
             "  output_prefix  Path prefix for output PNGs\n"
             "  WIP|MAIN       Canvas to save (default WIP)\n"
             "  STORE          Also save shape JSON alongside each PNG\n"
+            "  ON <shape>     Work on one existing shape: every image starts\n"
+            "                 from a fresh copy of it, as it was when BATCH\n"
+            "                 started. Looked up on the current canvas, then\n"
+            "                 in the store (as LOAD). Groups work too.\n"
+            "                 Templates get its name as ${on}. The target\n"
+            "                 canvas is put back as it was afterwards.\n"
             "\n"
             "Each run is logged to runs.jsonl in the output folder\n"
             "(settings, seeds, resolved commands). See LOG and NOTE.\n"
             "\n"
-            "Example:\n"
-            "  BATCH 50 myscript.json gen1 output/run1"
+            "Examples:\n"
+            "  BATCH 50 myscript.json gen1 output/run1\n"
+            "  BATCH 20 rework.json rehollow s1/rh MAIN ON s1"
         ),
     },
     'LOG': {

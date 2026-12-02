@@ -903,7 +903,7 @@ Randomized values become parameters available for template substitution via `${v
 BATCH runs an executable repeatedly, saving a PNG from each iteration. Randomization re-fires every iteration, producing variety.
 
 ```
-BATCH <count> <scriptfile> <executable> <output_prefix> [WIP|MAIN] [STORE]
+BATCH <count> <scriptfile> <executable> <output_prefix> [WIP|MAIN] [STORE] [ON <shape>]
 ```
 
 - `count` — number of images to generate
@@ -912,6 +912,7 @@ BATCH <count> <scriptfile> <executable> <output_prefix> [WIP|MAIN] [STORE]
 - `output_prefix` — path prefix for output files (relative to `output/`)
 - `WIP|MAIN` — which canvas to save (default: MAIN)
 - `STORE` — optional flag: also save shape JSON to `shapes/` alongside each PNG
+- `ON <shape>` — optional: work on one existing shape instead of making new ones (see below)
 
 ### Output naming
 
@@ -934,6 +935,43 @@ BATCH 20 generate_02.json --ALL results/explore MAIN
 # Multiple specific executables
 BATCH 30 generate_02.json gen02a,gen02b results/both MAIN
 ```
+
+### BATCH ON — variations of one shape
+
+`ON <shape>` takes one shape you already have and makes every image from it. BATCH copies the shape when it starts; each image begins with a fresh copy of that, exactly as it was, so changes never build up from one image to the next. Whatever the executable does to it — HOLLOW, RIGID, COLOR, DEFORM — is a separate variation each time.
+
+- The shape is looked up on the canvas you're on, then in the store (project, then global), the same way LOAD finds it. `ON results/organic_0012` uses a STOREd batch shape; a group comes with its members.
+- In the copy's image it keeps its own name (a stored shape: the last part of its path). Templates get that name as `${on}`, so an executable says `"params": {"name": "${on}"}`.
+- The copy is exactly as it was, hollowed or not. To hollow an already-hollowed shape again, the template starts with `UNHOLLOW ${name}`.
+- The target canvas is cleared for each image and put back as it was when BATCH ends, so the original shape and anything else there are untouched.
+- The run log keeps a copy of the base shape, so `REGEN` rebuilds any image even if the original is later changed or deleted. `LOG SHOW` lists it as `exec.on`, and `LOG DIFF` notices a different base.
+- Not with a plain `.txt` script, or with an executable that has a `source_shape` (DERIVE).
+
+```json
+"templates": {
+  "rehollow": {
+    "required_params": ["name"],
+    "optional_params": {"breakout": 0.5},
+    "commands": [
+      "UNHOLLOW ${name}",
+      "HOLLOW ${name} HOLLOWS=1,3 BREAKOUT=${breakout}"
+    ]
+  }
+}
+
+"executables": {
+  "rehollow": {
+    "randomization": {"breakout": [0.0, 1.0]},
+    "commands": [{"template": "rehollow", "params": {"name": "${on}"}}]
+  }
+}
+```
+
+```
+BATCH 20 rework.json rehollow s1/rh MAIN ON s1
+```
+
+Drop the `UNHOLLOW` line when the base isn't hollowed — UNHOLLOW fails on a shape that has not been hollowed.
 
 ### Run log — what made which image
 
@@ -1154,7 +1192,7 @@ MARKERS ON | MARKERS TOP | MARKERS OFF     # crosses at major-tick intersections
 # Scripting
 RUN   <file.json> <executable>
 RUN   <file.txt>  [label]
-BATCH <n> <file.json> <exec|exec1,exec2|--ALL> <prefix> [MAIN|WIP] [STORE]
+BATCH <n> <file.json> <exec|exec1,exec2|--ALL> <prefix> [MAIN|WIP] [STORE] [ON <shape>]
 
 # Compositions (COMPOSE runs inside executable JSON; see compose_reference.md)
 LOAD <prefix>_NNNN               # rebuild a saved composition from shapes/

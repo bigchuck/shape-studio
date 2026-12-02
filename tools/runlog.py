@@ -15,9 +15,11 @@ Common options:
 
 A run's settings are its merged template params (ops strings expanded to
 ops[name] = weight), plus exec.* (executable fields), rand.* (randomization
-specs) and tmpl.* (template fields). A param that differs between images of
-one run was randomized and shows as "~ min..max". show marks where each param
-came from: random, params, exec, global, template, ops_add or derived. diff
+specs) and tmpl.* (template fields); a BATCH ... ON run adds exec.on (base
+shape, where it came from, geometry digest). A param that differs between
+images of one run was randomized and shows as "~ min..max". show marks where
+each param came from: random, params, exec, global, batch_on, template,
+ops_add or derived. diff
 compares a run with the previous run of the same executable unless two runs
 are given.
 """
@@ -145,7 +147,8 @@ def _param_sources(run):
     """{settings key: layer} for the param keys of a run
 
     Layers: random, params, exec (executable optional_params), global,
-    template (template optional_params), ops_add, derived (set during the run).
+    batch_on (the ${on} shape name of BATCH ... ON), template (template
+    optional_params), ops_add, derived (set during the run).
     """
     images = _good_images(run)
     if not images:
@@ -162,6 +165,7 @@ def _param_sources(run):
             ('params', cmd.get('params', {})),
             ('exec', spec.get('optional_params', {})),
             ('global', run.get('global_params', {})),
+            ('batch_on', {'on': run['on']['name']} if run.get('on') else {}),
             ('template', template.get('optional_params', {})),
         ]
         prefix = _step_prefix(steps, i)
@@ -197,6 +201,14 @@ def settings(run):
             constant = (key not in random_keys and len(vals) == len(images)
                         and len({canon(v) for v in vals}) == 1)
             out[key] = vals[0] if constant else Random(vals)
+
+    on = run.get('on')
+    if on:
+        # BATCH ON base shape: name, where it came from and a short digest of
+        # its geometry, so diff notices a different base under the same name
+        import hashlib
+        digest = hashlib.sha1(json.dumps(on.get('shape'), sort_keys=True).encode()).hexdigest()[:8]
+        out['exec.on'] = f"{on.get('name')} ({on.get('from')}) #{digest}"
 
     spec = run.get('exec_spec', {})
     for field, value in spec.items():

@@ -276,6 +276,8 @@ class TemplateExecutor:
             library: TemplateLibrary instance
             command_executor: CommandExecutor instance for running commands
         """
+        # Params every executable sees, below its own (BATCH ON sets 'on')
+        self.context_params = {}
         self.library = library
         self.executor = command_executor
         # When set to a list (BATCH run log), each template command appends
@@ -408,8 +410,9 @@ class TemplateExecutor:
         # Build parameter context for substitution
         param_context = {}
         
-        # Start with global params
+        # Start with global params, then run context (BATCH ON: 'on')
         param_context.update(global_params)
+        param_context.update(self.context_params)
 
         # Executable defaults for all its commands (randomization and params win)
         param_context.update(self._get_exec_optional_params(exec_name, executable))

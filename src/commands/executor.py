@@ -1643,23 +1643,29 @@ class CommandExecutor:
             store_shapes = cmd_dict.get('store_shapes', False)
             return self._execute_batch_templated(
                 count, filepath, executable_name, output_prefix, target_canvas,
-                store_shapes=store_shapes, command_text=command_text
+                store_shapes=store_shapes, command_text=command_text,
+                on_shape=cmd_dict.get('on_shape')
             )
         else:
+            if cmd_dict.get('on_shape'):
+                raise ValueError("BATCH ON needs a templated (JSON) script")
             # Old format - existing behavior
             return self._execute_batch_legacy(
                 count, filepath, output_prefix, target_canvas
             )
 
-    def _execute_batch_templated(self, count, filepath, executable_name, 
+    def _execute_batch_templated(self, count, filepath, executable_name,
                                 output_prefix, target_canvas, store_shapes=False,
-                                command_text=None):
+                                command_text=None, on_shape=None):
         """Execute BATCH with templated script
-        
+
         Supports:
         - Single executable: BATCH 100 script.json exec1 prefix
         - Multiple executables: BATCH 100 script.json exec1,exec2,exec3 prefix
         - All executables: BATCH 100 script.json --ALL prefix
+        - ON <shape>: every image starts from a copy of that shape as it was
+          when BATCH started (see _resolve_on_shape); templates get its name
+          as ${on}. The target canvas is put back as it was afterwards.
         """
         # Load script to get executables
         import json
@@ -1688,16 +1694,70 @@ class CommandExecutor:
                     f"Available: {available}"
                 )
         
+        on = None
+        if on_shape:
+            for name in exec_names:
+                if executables[name].get('source_shape'):
+                    raise ValueError(
+                        f"BATCH ON can't be used with executable '{name}': it has a "
+                        f"source_shape (DERIVE), which loads its own starting shape")
+            # Resolved before switching: a canvas shape is looked up on the
+            # canvas the user is working on
+            on = self._resolve_on_shape(on_shape)
+
         # Switch to target canvas
         original_canvas = self.active_canvas_name
         if target_canvas != original_canvas:
             self.execute(f"SWITCH {target_canvas}")
-        
+
         save_canvas = self.wip_canvas if target_canvas == 'WIP' else self.main_canvas
-        
+        target_shapes = self.wip_shapes if target_canvas == 'WIP' else self.main_shapes
+
         results = []
+
+        # ON: set the target canvas aside (restored at the end) and tell the
+        # templates which shape to work on
+        kept_shapes = None
+        if on:
+            kept_shapes = dict(target_shapes)
+            self._clear_batch_canvas(target_shapes, save_canvas)
+            self.template_executor.context_params = {'on': on['name']}
+        try:
+            successful = self._run_batch_executables(
+                count, filepath, data, executables, exec_names, output_prefix,
+                target_canvas, save_canvas, target_shapes, store_shapes,
+                command_text, on, results)
+        finally:
+            if on:
+                self.template_executor.context_params = {}
+                self._clear_batch_canvas(target_shapes, save_canvas)
+                target_shapes.update(kept_shapes)
+                self._sync_active_canvas()
+
+        # Switch back to original canvas
+        if target_canvas != original_canvas:
+            self.execute(f"SWITCH {original_canvas}")
+
+        # Build summary — always include any error lines
+        if len(exec_names) > 1:
+            total_expected = count * len(exec_names)
+            summary = f"BATCH completed: {successful}/{total_expected} successful across {len(exec_names)} executables"
+        else:
+            summary = f"BATCH completed: {successful}/{count} successful"
+        if on:
+            summary += f" (each image from '{on['name']}', {on['from']})"
+
+        if results:
+            return summary + "\n" + "\n".join(results)
+        return summary
+
+    def _run_batch_executables(self, count, filepath, data, executables, exec_names,
+                               output_prefix, target_canvas, save_canvas, target_shapes,
+                               store_shapes, command_text, on, results):
+        """The image loop of a templated BATCH, run on the target canvas.
+        Appends error/log lines to results; returns the number of good images."""
+        import json
         successful = 0
-        
         # Outer loop over executables
         for exec_name in exec_names:
             executable = executables[exec_name]
@@ -1726,6 +1786,12 @@ class CommandExecutor:
                     self._batch_index = f"{i:04d}"
                     self._current_exec_name = exec_name
                     self._current_output_prefix = exec_prefix
+
+                    # ON: start from a fresh copy of the base shape (a
+                    # failed image may have left shapes behind)
+                    if on:
+                        self._clear_batch_canvas(target_shapes, save_canvas)
+                        self._place_on_shape(on, command_text)
 
                     # DERIVE: load source shape before executing if specified
                     source_shape = executable.get('source_shape')
@@ -1793,27 +1859,69 @@ class CommandExecutor:
 
             run_id = self._log_batch_run(
                 output_dir, command_text, filepath, data, exec_name,
-                executable, exec_prefix, run_images
+                executable, exec_prefix, run_images, on=on
             )
             results.append(f"  [{exec_name}] logged as {run_id}")
+        return successful
 
-        # Switch back to original canvas
-        if target_canvas != original_canvas:
-            self.execute(f"SWITCH {original_canvas}")
-        
-        # Build summary — always include any error lines
-        if len(exec_names) > 1:
-            total_expected = count * len(exec_names)
-            summary = f"BATCH completed: {successful}/{total_expected} successful across {len(exec_names)} executables"
+    def _resolve_on_shape(self, name):
+        """Snapshot the base shape for BATCH ON.
+
+        Looks on the active canvas first, then in the project store and the
+        global library (as LOAD does). Groups come with their members.
+        Returns {'name': name on the canvas, 'from': where it was found,
+        'shape': serialized shape (JSON-safe, as STORE writes it)}.
+        """
+        shapes = self.get_active_shapes()
+        if name in shapes:
+            data = self._serialize_for_store(shapes[name])
+            source = f"{self.active_canvas_name} canvas"
+            canvas_name = name
         else:
-            summary = f"BATCH completed: {successful}/{count} successful"
-        
-        if results:
-            return summary + "\n" + "\n".join(results)
-        return summary
+            filepath = self.project_store_dir / f"{name}.json"
+            source = "project store"
+            if not filepath.exists():
+                filepath = self.global_store_dir / f"{name}.json"
+                source = "global library"
+            if not filepath.exists():
+                raise ValueError(
+                    f"BATCH ON: '{name}' is not on the {self.active_canvas_name} canvas "
+                    f"or in the project store or global library")
+            with open(filepath, 'r') as f:
+                data = json.load(f)
+            if 'composition_id' in data:
+                raise ValueError(f"BATCH ON: '{name}' is a composition, not a shape")
+            if data.get('type') == 'ShapeGroup' and 'member_shapes' not in data:
+                raise ValueError(
+                    f"BATCH ON: stored group '{name}' was saved without its member "
+                    f"shapes; LOAD its members, GROUP them and STORE it again")
+            canvas_name = re.split(r'[\\/]', name)[-1]
+            source = f"{source}: {name}"
+        # Through JSON so the copies placed now and by REGEN (from the run
+        # log) are built from exactly the same data
+        data = json.loads(json.dumps(data, default=list))
+        return {'name': canvas_name, 'from': source, 'shape': data}
+
+    def _place_on_shape(self, on, command_text):
+        """Put a fresh copy of the BATCH ON base shape on the active canvas"""
+        data = copy.deepcopy(on['shape'])
+        shapes = self.get_active_shapes()
+        if data.get('type') == 'ShapeGroup':
+            self._place_stored_group(data, on['name'], shapes, command_text)
+            self._sync_active_canvas()
+        else:
+            shape = self._deserialize_shape(data)
+            shape.add_history('BATCH ON', command_text)
+            self._add_named_shape(shape, on['name'], shapes)
+
+    def _clear_batch_canvas(self, target_shapes, save_canvas):
+        """Empty the BATCH target canvas (registry and drawing)"""
+        target_shapes.clear()
+        save_canvas.clear()
+        self._sync_active_canvas()
 
     def _log_batch_run(self, output_dir, command_text, filepath, script_data,
-                       exec_name, executable, exec_prefix, images):
+                       exec_name, executable, exec_prefix, images, on=None):
         """Append this executable's BATCH run to output_dir/runs.jsonl; return the run id"""
         template_names = []
         for image in images:
@@ -1835,6 +1943,8 @@ class CommandExecutor:
             'note': None,
             'images': images,
         }
+        if on:
+            record['on'] = on
         log_path = Path(output_dir) / run_log.LOG_NAME
         try:
             run_id = run_log.append_run(log_path, record)
@@ -1879,6 +1989,9 @@ class CommandExecutor:
         if target != sub.active_canvas_name:
             sub.execute(f"SWITCH {target}")
         sub.template_executor.trace = []
+        on = run.get('on')
+        if on:
+            sub.template_executor.context_params = {'on': on['name']}
 
         # Same sequence as one BATCH iteration; leave the session's random stream as it was
         state = random.getstate()
@@ -1888,6 +2001,8 @@ class CommandExecutor:
             sub._batch_index = f"{image['index']:04d}"
             sub._current_exec_name = exec_name
             sub._current_output_prefix = run.get('prefix')
+            if on:
+                sub._place_on_shape(on, command_text)
             if executable.get('source_shape'):
                 sub.template_executor._load_source_shape(executable['source_shape'])
             sub.template_executor._execute_one(

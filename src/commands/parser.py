@@ -873,7 +873,8 @@ class CommandParser:
         }
     
     def _parse_batch(self, parts):
-        """Parse BATCH command: BATCH <count> <scriptfile> [executable_name] <output_prefix> [WIP|MAIN]"""
+        """Parse BATCH command:
+        BATCH <count> <scriptfile> [executable_name] <output_prefix> [WIP|MAIN] [STORE] [ON <shape>]"""
         if len(parts) < 4:
             raise MissingParamsError("BATCH requires: BATCH <count> <scriptfile> [executable_name] <output_prefix> [WIP|MAIN]")
         
@@ -887,15 +888,29 @@ class CommandParser:
         
         scriptfile = parts[2]
         
-        # Pre-scan for optional STORE flag (position-independent)
+        # Pre-scan for optional STORE flag and ON <shape> (position-independent)
         store_shapes = False
+        on_shape = None
         filtered_parts = []
-        for p in parts:
+        k = 0
+        while k < len(parts):
+            p = parts[k]
+            if k > 0 and p.upper() == 'ON':
+                if k + 1 >= len(parts):
+                    raise ValueError("BATCH ON needs a shape name: ... ON <shape>")
+                if on_shape is not None:
+                    raise ValueError("BATCH ON can be given only once")
+                on_shape = parts[k + 1]
+                k += 2
+                continue
             if p.upper() == 'STORE':
                 store_shapes = True
             else:
                 filtered_parts.append(p)
+            k += 1
         parts = filtered_parts
+        if len(parts) < 4:
+            raise MissingParamsError("BATCH requires: BATCH <count> <scriptfile> [executable_name] <output_prefix> [WIP|MAIN]")
 
         # Determine if executable name is provided (for new format)
         # If 4th param is all caps, it's the canvas target (old format)
@@ -935,7 +950,8 @@ class CommandParser:
             'executable': executable,
             'output_prefix': output_prefix,
             'target_canvas': target_canvas,
-            'store_shapes': store_shapes
+            'store_shapes': store_shapes,
+            'on_shape': on_shape,
         }
         
     def _parse_proc(self, parts):
