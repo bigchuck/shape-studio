@@ -553,7 +553,7 @@ HOLLOW [<name>] [RIM=min,max] [HOLLOWS=min,max] [WALL=min,max] [SPREAD=s] [BREAK
 
 - A hollow that does not break out becomes a **hole**: the background and anything behind shows through it, and its outline is drawn.
 - Each hollow breaks out at most once, so the shape always stays in one piece. With several hollows all breaking out, the walls become fingers reaching from the rim.
-- Hollowing is one level only: a hollowed shape cannot be hollowed again.
+- Hollowing is one level only: a hollowed shape cannot be hollowed again. Use UNHOLLOW first to try another hollow.
 - Holes move with the shape under MOVE, ROTATE, SCALE, RESIZE, DEFORM and REFLECT, and are kept by STORE/LOAD, STORE POINTS (`"holes"` key) and IMPORT.
 - A break-out reshapes the outer outline only at the channel mouth; the rest of the outline is unchanged.
 
@@ -563,6 +563,23 @@ HOLLOW s1 HOLLOWS=2,3 BREAKOUT=0.5
 HOLLOW s1 HOLLOWS=3 BREAKOUT=1 GAP=15,40
 HOLLOW s1 HOLLOWS=3 SPREAD=0.8
 HOLLOW s1 HOLLOWS=4 PLUG=0.5
+```
+
+### UNHOLLOW — undo a HOLLOW
+
+```
+UNHOLLOW [<name>]
+```
+
+Takes the hollows out again and gives the shape back its solid outline, at any later point (UNDO only reaches back through recent steps). Afterwards the shape can be hollowed again.
+
+- HOLLOW saves the outline it started from, and that saved outline follows the shape through MOVE, ROTATE, SCALE, RESIZE, REFLECT, DEFORM and STORE/LOAD. UNHOLLOW restores it exactly.
+- Shapes hollowed before UNHOLLOW existed, and shapes reshaped by RIGID after hollowing, have no saved outline. UNHOLLOW then makes a best guess: it removes the holes and closes each break-out channel with a straight line across its mouth. The result is the original silhouette with a small flat where each channel opened. Very rarely (an odd outline right next to a channel) the guess closes the wrong spot; the result message says if a break-out was left open.
+- Style (color, fill, width) is left as it is.
+
+```
+UNHOLLOW s1
+HOLLOW s1 HOLLOWS=2 BREAKOUT=1      # try a different hollow
 ```
 
 ---
@@ -1123,6 +1140,7 @@ HELP [<command>]
 
 # Hollows (name optional if WORKWITH set)
 HOLLOW [<name>] [RIM=min,max] [HOLLOWS=min,max] [WALL=min,max] [SPREAD=s] [BREAKOUT=p] [PLUG=p] [GAP=min,max] [ROUGH=px]
+UNHOLLOW [<name>]                       # back to the solid outline
 
 # Grid (included in SAVE output; GRID OFF for a clean PNG)
 GRID <spacing> | GRID ON | GRID OFF     # px, or SIZE units; decimals ok

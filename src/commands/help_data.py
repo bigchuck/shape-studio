@@ -866,7 +866,8 @@ HELP = {
             "  SIMPLIFY       Hollow outline simplification tolerance, px\n"
             "\n"
             "Defaults come from config.json 'hollow'. Hollows that do not break\n"
-            "out become holes. A shape can be hollowed only once.\n"
+            "out become holes. A shape can be hollowed only once -\n"
+            "UNHOLLOW it to hollow it again.\n"
             "\n"
             "Examples:\n"
             "  HOLLOW s1\n"
@@ -874,6 +875,30 @@ HELP = {
             "  HOLLOW s1 HOLLOWS=3 BREAKOUT=1 GAP=15,40\n"
             "  HOLLOW s1 HOLLOWS=3 SPREAD=0.8\n"
             "  HOLLOW s1 HOLLOWS=4 PLUG=0.5"
+        ),
+    },
+    'UNHOLLOW': {
+        'synopsis': 'Undo HOLLOW: restore the solid outline, removing the holes',
+        'usage': (
+            "UNHOLLOW [<name>]\n"
+            "\n"
+            "  name       Hollowed polygon (optional if WORKWITH is set)\n"
+            "\n"
+            "HOLLOW saves the outline it started from; it follows the shape\n"
+            "through MOVE, ROTATE, SCALE, RESIZE, REFLECT, DEFORM and\n"
+            "STORE/LOAD, and UNHOLLOW restores it exactly.\n"
+            "\n"
+            "Without a saved outline (shapes hollowed before UNHOLLOW\n"
+            "existed, or reshaped by RIGID after hollowing) it is a best\n"
+            "guess: the holes are removed and each break-out channel is\n"
+            "closed with a straight line across its mouth.\n"
+            "\n"
+            "Style is left as it is. Afterwards the shape can be hollowed\n"
+            "again.\n"
+            "\n"
+            "Examples:\n"
+            "  UNHOLLOW s1\n"
+            "  UNHOLLOW            (uses WORKWITH context)"
         ),
     },
     'RIGID': {

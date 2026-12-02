@@ -177,6 +177,11 @@ class Polygon(Shape):
     May carry holes - inner rings cut out of the fill (see HOLLOW). Holes
     are stored in geometry['holes'] only when present, and move with the
     outer ring under every transform.
+
+    A hollowed polygon also keeps its outline from before HOLLOW in
+    attrs['hollow']['original'] (points + holes) so UNHOLLOW can restore it.
+    Transforms go through map_points / reshape so that saved outline moves
+    with the shape.
     """
 
     def __init__(self, name, points, holes=None):
@@ -196,6 +201,43 @@ class Polygon(Shape):
             self.attrs['geometry']['holes'] = holes
         else:
             self.attrs['geometry'].pop('holes', None)
+
+    def _saved_rings(self):
+        """The pre-HOLLOW rings saved for UNHOLLOW: [outer] + holes, or []"""
+        saved = (self.attrs.get('hollow') or {}).get('original')
+        if not saved:
+            return []
+        return [saved['points']] + list(saved.get('holes') or [])
+
+    def _put_saved_rings(self, rings):
+        saved = self.attrs['hollow']['original']
+        saved['points'] = rings[0]
+        saved['holes'] = rings[1:]
+
+    def map_points(self, fn):
+        """Apply a point function to every ring: the outline, its holes and
+        the saved pre-HOLLOW outline"""
+        geom = self.attrs['geometry']
+        geom['points'] = [fn(p) for p in geom['points']]
+        self._set_holes([[fn(p) for p in h] for h in self.get_holes()])
+        saved = self._saved_rings()
+        if saved:
+            self._put_saved_rings([[fn(p) for p in r] for r in saved])
+
+    def reshape(self, fn):
+        """Apply fn(points, holes) -> (points, holes) to the shape.
+
+        fn works out its frame (centroid, axes) from the outline; the saved
+        pre-HOLLOW rings are passed along as extra holes so they get the
+        same transform.
+        """
+        holes = self.get_holes()
+        saved = self._saved_rings()
+        new_points, new_holes = fn(self.attrs['geometry']['points'], holes + saved)
+        self.attrs['geometry']['points'] = new_points
+        self._set_holes(new_holes[:len(holes)])
+        if saved:
+            self._put_saved_rings(new_holes[len(holes):])
 
     def draw(self, draw_context):
         """Draw the polygon using style attributes"""
@@ -240,9 +282,7 @@ class Polygon(Shape):
 
     def move(self, dx, dy):
         """Move the polygon"""
-        geom = self.attrs['geometry']
-        geom['points'] = [(x + dx, y + dy) for x, y in geom['points']]
-        self._set_holes([[(x + dx, y + dy) for x, y in h] for h in self.get_holes()])
+        self.map_points(lambda p: (p[0] + dx, p[1] + dy))
         
     def get_centroid(self):
         """Get the center point of the polygon"""
@@ -256,26 +296,17 @@ class Polygon(Shape):
     def rotate(self, angle):
         """Rotate the polygon around its center"""
         center = self.get_centroid()
-        geom = self.attrs['geometry']
-        geom['points'] = [self._rotate_point(p, center, angle) for p in geom['points']]
-        self._set_holes([[self._rotate_point(p, center, angle) for p in h]
-                         for h in self.get_holes()])
+        self.map_points(lambda p: self._rotate_point(p, center, angle))
 
     def scale(self, factor):
         """Scale the polygon from its center"""
         center = self.get_centroid()
-        geom = self.attrs['geometry']
-        geom['points'] = [self._scale_point(p, center, factor) for p in geom['points']]
-        self._set_holes([[self._scale_point(p, center, factor) for p in h]
-                         for h in self.get_holes()])
+        self.map_points(lambda p: self._scale_point(p, center, factor))
 
     def resize(self, x_factor, y_factor):
         """Resize the polygon with separate X and Y factors"""
         center = self.get_centroid()
-        geom = self.attrs['geometry']
-        geom['points'] = [self._resize_point(p, center, x_factor, y_factor) for p in geom['points']]
-        self._set_holes([[self._resize_point(p, center, x_factor, y_factor) for p in h]
-                         for h in self.get_holes()])
+        self.map_points(lambda p: self._resize_point(p, center, x_factor, y_factor))
         
     def _rotate_point(self, point, center, angle):
         """Rotate a point around a center by angle degrees"""

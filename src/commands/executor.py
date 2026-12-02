@@ -145,6 +145,7 @@ class CommandExecutor:
             'HIGH':   self._execute_high,
             'IMPORT': self._execute_import,
             'HOLLOW': self._execute_hollow,
+            'UNHOLLOW': self._execute_unhollow,
             'RIGID': self._execute_rigid,
             'LOG': self._execute_log,
             'NOTE': self._execute_note,
@@ -311,11 +312,8 @@ class CommandExecutor:
         if shape.attrs['type'] != 'Polygon':
             raise ValueError(f"DEFORM only supports Polygon shapes, '{name}' is {shape.attrs['type']}")
 
-        points = shape.attrs['geometry']['points']
-        new_points, new_holes = deform_points(points, axis=axis, along=along, across=across,
-                                              holes=shape.get_holes())
-        shape.attrs['geometry']['points'] = new_points
-        shape._set_holes(new_holes)
+        shape.reshape(lambda pts, holes: deform_points(pts, axis=axis, along=along,
+                                                       across=across, holes=holes))
         shape.add_history('DEFORM', command_text)
         self.active_canvas.redraw()
 
@@ -2964,6 +2962,7 @@ class CommandExecutor:
             'HIGH':   self._execute_high,
             'IMPORT': self._execute_import,
             'HOLLOW': self._execute_hollow,
+            'UNHOLLOW': self._execute_unhollow,
             'RIGID': self._execute_rigid,
             'HELP': self._execute_help,
         }
@@ -3612,10 +3611,7 @@ class CommandExecutor:
                 f"REFLECT only supports Polygon shapes, '{name}' is {shape.attrs['type']}"
             )
 
-        points = shape.attrs['geometry']['points']
-        new_points, new_holes = reflect_points(points, axis=axis, holes=shape.get_holes())
-        shape.attrs['geometry']['points'] = new_points
-        shape._set_holes(new_holes)
+        shape.reshape(lambda pts, holes: reflect_points(pts, axis=axis, holes=holes))
         shape.add_history('REFLECT', command_text)
         self.active_canvas.redraw()
 
@@ -3664,9 +3660,11 @@ class CommandExecutor:
                 f"(most often: {common})"
             )
 
+        # Keep the outline from before HOLLOW so UNHOLLOW can restore it
+        original = {'points': list(points), 'holes': [list(h) for h in shape.get_holes()]}
         shape.attrs['geometry']['points'] = outer
         shape._set_holes(holes)
-        shape.attrs['hollow'] = {'params': params, **info}
+        shape.attrs['hollow'] = {'params': params, **info, 'original': original}
         shape.add_history('HOLLOW', command_text)
         self.active_canvas.redraw()
 
@@ -3676,6 +3674,56 @@ class CommandExecutor:
             + (f", {info['plugged']} plugged" if info.get('plugged') else "")
             + (f" after {attempt + 1} attempts" if attempt else "")
         )
+
+    def _execute_unhollow(self, cmd_dict, command_text):
+        """Execute UNHOLLOW command - undo HOLLOW on a polygon.
+
+        A shape hollowed since HOLLOW started saving its outline gets that
+        outline back exactly (it follows any MOVE, ROTATE, SCALE, RESIZE,
+        REFLECT or DEFORM since). Otherwise - an older shape, or one RIGID
+        reshaped after hollowing - the holes are dropped and each break-out
+        channel is closed with a straight line across its mouth: a best
+        guess at the original silhouette.
+        """
+        from src.core.hollow import close_breakouts
+
+        name = self._resolve_shape_name(cmd_dict.get('name'))
+        shapes = self.get_active_shapes()
+        if name not in shapes:
+            raise ValueError(f"Shape '{name}' not found on {self.active_canvas_name} canvas")
+
+        shape = shapes[name]
+        if shape.attrs['type'] != 'Polygon':
+            raise ValueError(f"UNHOLLOW only supports Polygon shapes, '{name}' is {shape.attrs['type']}")
+        hollow = shape.attrs.get('hollow')
+        if not hollow:
+            raise ValueError(f"'{name}' has not been hollowed")
+
+        saved = hollow.get('original')
+        if saved:
+            points = [tuple(p) for p in saved['points']]
+            holes = [[tuple(p) for p in h] for h in saved.get('holes') or []]
+            how = "restored the outline from before HOLLOW"
+        else:
+            expected = hollow.get('breakouts')
+            gap_max = (hollow.get('params') or {}).get('gap_max', config.hollow.gap_max)
+            points, closed = close_breakouts(shape.attrs['geometry']['points'],
+                                             float(gap_max), expected)
+            holes = []
+            how = f"best guess - closed {closed} break-out(s)"
+            if expected is not None and closed < expected:
+                how += f" of {expected}; the outline may still be open"
+            dropped = len(shape.get_holes())
+            if dropped:
+                how += f", removed {dropped} hole(s)"
+
+        shape.attrs['geometry']['points'] = points
+        shape._set_holes(holes)
+        del shape.attrs['hollow']
+        shape.add_history('UNHOLLOW', command_text)
+        self.active_canvas.redraw()
+
+        return f"Unhollowed '{name}': {how}"
 
     def _execute_rigid(self, cmd_dict, command_text):
         """Execute RIGID command - put a polygon's edges on fixed directions.
@@ -3724,6 +3772,10 @@ class CommandExecutor:
 
         shape.attrs['geometry']['points'] = outer
         shape._set_holes(new_holes)
+        # RIGID reshapes the outline, so a saved pre-HOLLOW outline no longer
+        # matches it; UNHOLLOW falls back to closing the break-outs
+        if shape.attrs.get('hollow'):
+            shape.attrs['hollow'].pop('original', None)
         shape.attrs['rigid'] = {
             'dirs': info['dirs'], 'tilt': info['tilt'],
             'command': command_text,

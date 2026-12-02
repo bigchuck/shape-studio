@@ -71,6 +71,7 @@ class CommandParser:
             'HIGH':   self._parse_high,
             'IMPORT': self._parse_import,
             'HOLLOW': self._parse_hollow,
+            'UNHOLLOW': self._parse_unhollow,
             'RIGID': self._parse_rigid,
             'LOG': self._parse_log,
             'NOTE': self._parse_note,
@@ -1378,6 +1379,15 @@ class CommandParser:
             'name': name,
             'overrides': overrides,
         }
+
+    def _parse_unhollow(self, parts):
+        """Parse UNHOLLOW command: UNHOLLOW [<name>]
+
+        The name may be omitted when WORKWITH is set.
+        """
+        if len(parts) > 2:
+            raise ValueError("Usage: UNHOLLOW [<name>]")
+        return {'command': 'UNHOLLOW', 'name': parts[1] if len(parts) == 2 else None}
 
     def _parse_rigid(self, parts):
         """Parse RIGID command: RIGID [<name>] [KEY=value ...]

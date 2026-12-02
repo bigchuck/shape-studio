@@ -711,3 +711,184 @@ def plug_holes(holes, total, plug, rng):
         return holes, 0
     drop = set(rng.sample(range(len(holes)), k))
     return [h for i, h in enumerate(holes) if i not in drop], k
+
+
+# ---------------------------------------------------------------------------
+# UNHOLLOW best guess: close break-out channels
+# ---------------------------------------------------------------------------
+
+def close_breakouts(ring, gap_max, count=None):
+    """Best-guess removal of break-out channels from an outer ring.
+
+    Used by UNHOLLOW when the outline from before HOLLOW was not saved. A
+    break-out (see breakout) splices a hollow into the outline through a
+    straight channel at most about gap_max wide. Bridging the channel's
+    mouth with a straight line and dropping the hollow side of the ring
+    gives back the outline, with the mouth flattened.
+
+    Args:
+        ring: Outer ring of a hollowed polygon
+        gap_max: Widest channel HOLLOW may have made, px
+        count: Number of break-outs to close (None = as many as found)
+
+    Returns:
+        (new_ring, closed_count)
+    """
+    ring = [tuple(p) for p in ring]
+    closed = 0
+    while count is None or closed < count:
+        new = _close_channel(ring, gap_max) or _close_pinch(ring, 1.5 * gap_max + 3)
+        if new is None:
+            break
+        ring = new
+        closed += 1
+    return ring, closed
+
+
+def _cross(a, b):
+    return a[0] * b[1] - a[1] * b[0]
+
+
+def _area_prefix(ring):
+    """prefix[k] = twice the signed area contribution of edges 0..k-1"""
+    n = len(ring)
+    prefix = [0.0]
+    for k in range(n):
+        prefix.append(prefix[-1] + _cross(ring[k], ring[(k + 1) % n]))
+    return prefix
+
+
+def _bridged_area(ring, prefix, a, b):
+    """Area of the ring with the vertices strictly between a and b (walking
+    forward) removed, i.e. with a bridge from vertex a to vertex b"""
+    n = len(ring)
+    total = prefix[n]
+    arc = prefix[b] - prefix[a] if a <= b else total - (prefix[a] - prefix[b])
+    return abs(total - arc + _cross(ring[a], ring[b])) / 2
+
+
+def _bridge(ring, a, b):
+    """The ring walked from vertex b forward to vertex a (drops a+1 .. b-1)"""
+    n = len(ring)
+    return [ring[(b + k) % n] for k in range((a - b) % n + 1)]
+
+
+def _line_dist(pt, p, q):
+    """Distance from pt to the line through p and q"""
+    length = math.dist(p, q)
+    if length == 0:
+        return math.dist(pt, p)
+    return abs((q[0] - p[0]) * (pt[1] - p[1]) - (q[1] - p[1]) * (pt[0] - p[0])) / length
+
+
+def _close_channel(ring, gap_max):
+    """Close the break-out channel that opens the most area, or None.
+
+    A channel shows on the ring as two straight sides: an edge from a
+    mouth point in towards the hollow, then (after going round the hollow)
+    an edge from the hollow back out to the other mouth point. The two run
+    in roughly opposite directions, side by side, no more than about
+    gap_max apart - however obliquely the channel meets the outline. The
+    bridge joins the outer ends of the two sides.
+
+    A narrow notch in the original outline can look the same, and one
+    next to a mouth would be bridged together with it. A mouth that lies on
+    one outline edge leaves its two points in line with the outline on
+    either side, which a notch's lips are not. So the bridge gaining the
+    most area is used, unless it encloses an in-line one that still gains
+    at least half as much.
+    """
+    n = len(ring)
+    if n < 6:
+        return None
+    prefix = _area_prefix(ring)
+    current = abs(prefix[n]) / 2
+    width = 1.2 * gap_max + 3
+
+    edges = []
+    for k in range(n):
+        p, q = ring[k], ring[(k + 1) % n]
+        length = math.dist(p, q)
+        edges.append((p, q, length,
+                      ((q[0] - p[0]) / length, (q[1] - p[1]) / length) if length else None))
+
+    cands = []
+    for a in range(n):
+        p1, q1, len1, u = edges[a]          # side in: ring[a] -> ring[a+1]
+        if u is None:
+            continue
+        for b in range(n):
+            if (b - a) % n < 3:             # need at least 2 vertices between
+                continue
+            p2, q2, len2, v = edges[(b - 1) % n]    # side out: ring[b-1] -> ring[b]
+            if v is None or u[0] * v[0] + u[1] * v[1] > -0.7:
+                continue
+            # Side by side: the out side lies within width of the in side's
+            # line, and the two overlap along it
+            d_p = abs((p2[0] - p1[0]) * u[1] - (p2[1] - p1[1]) * u[0])
+            d_q = abs((q2[0] - p1[0]) * u[1] - (q2[1] - p1[1]) * u[0])
+            if d_p > width or d_q > width:
+                continue
+            t_p = (p2[0] - p1[0]) * u[0] + (p2[1] - p1[1]) * u[1]
+            t_q = (q2[0] - p1[0]) * u[0] + (q2[1] - p1[1]) * u[1]
+            overlap = min(len1, max(t_p, t_q)) - max(0.0, min(t_p, t_q))
+            if overlap < 0.3 * min(len1, len2):
+                continue
+            gain = _bridged_area(ring, prefix, a, b) - current
+            if gain > gap_max:
+                # A mouth on one outline edge leaves its two points in line
+                # with their outer neighbours; a notch's lips are not
+                line_a, line_b = ring[(a - 1) % n], ring[(b + 1) % n]
+                off = max(_line_dist(ring[a], line_a, line_b),
+                          _line_dist(ring[b], line_a, line_b))
+                cands.append((gain, a, b, off <= 3))
+
+    cands.sort(reverse=True)
+    for gain, a, b, inline in cands:
+        if not inline:
+            # Prefer an in-line mouth nested inside this bridge that still
+            # opens most of the same area: this one also spans a notch
+            span = (b - a) % n
+            nested = [c for c in cands if c[3] and c[0] >= 0.5 * gain
+                      and 0 <= (c[1] - a) % n < (c[2] - a) % n <= span]
+            if nested:
+                gain, a, b, inline = nested[0]
+        new = _bridge(ring, a, b)
+        if len(new) >= 3 and ring_is_simple(new):
+            return new
+    return None
+
+
+def _close_pinch(ring, reach):
+    """Fallback when no channel is recognisable (e.g. RIGID reshaped it):
+    bridge the pinch - two vertices at most reach apart - that adds the
+    most area; of those adding nearly that much, the shortest. Returns the
+    new ring or None.
+    """
+    n = len(ring)
+    if n < 6:
+        return None
+    prefix = _area_prefix(ring)
+    current = abs(prefix[n]) / 2
+    reach2 = reach * reach
+    cands = []
+    for a in range(n):
+        for b in range(n):
+            if (b - a) % n < 2 or (a - b) % n < 2:
+                continue
+            d2 = (ring[b][0] - ring[a][0]) ** 2 + (ring[b][1] - ring[a][1]) ** 2
+            if d2 > reach2:
+                continue
+            gain = _bridged_area(ring, prefix, a, b) - current
+            if gain > reach:
+                cands.append((gain, d2, a, b))
+    if not cands:
+        return None
+    best = max(c[0] for c in cands)
+    near = sorted((c for c in cands if c[0] >= best - reach), key=lambda c: c[1])
+    others = sorted((c for c in cands if c[0] < best - reach), key=lambda c: -c[0])
+    for gain, _, a, b in near + others:
+        new = _bridge(ring, a, b)
+        if len(new) >= 3 and ring_is_simple(new):
+            return new
+    return None
