@@ -517,7 +517,7 @@ HELP = {
             "  scriptfile     .json script in scripts directory\n"
             "  executable     Named executable (required for JSON)\n"
             "  output_prefix  Path prefix for output PNGs\n"
-            "  WIP|MAIN       Canvas to save (default WIP)\n"
+            "  WIP|MAIN       Canvas to save (default MAIN)\n"
             "  STORE          Also save shape JSON alongside each PNG\n"
             "  ON <shape>     Work on one existing shape: every image starts\n"
             "                 from a fresh copy of it, as it was when BATCH\n"
