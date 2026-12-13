@@ -203,7 +203,7 @@ The blue hint at the right of the bar above the canvas always lists what you can
 
 Scaling and rotating pivot on the shape's centroid, just like the typed commands. Generated commands always name the shape, so WORKWITH isn't involved.
 
-On MAIN with several layers, a click looks through every visible, unlocked layer, topmost layer first. If the shape is in another layer, `LAYER USE <layer>` runs first, so the commands that follow use plain names. Alt+click steps down through the layers as well. Locked and hidden layers are clicked through. Box-select, shift+click and ctrl+A only work in the active layer, and select nothing if it is hidden or locked.
+On MAIN with several layers, a click looks through every visible, unlocked layer, topmost layer first. If the shape is in another layer, `LAYER USE <layer>` runs first, so the commands that follow use plain names. Alt+click steps down through the layers as well. Once a shape is selected, dragging it moves *that* shape even where another layer's shape lies on top. So to move a `base` shape under its `gray` copy, alt+click down to it, then drag. Locked and hidden layers are clicked through. Box-select, shift+click and ctrl+A only work in the active layer, and select nothing if it is hidden or locked.
 
 ### Groups with the mouse
 

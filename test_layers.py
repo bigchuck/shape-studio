@@ -396,13 +396,22 @@ class Ev:
         self.x, self.y, self.state, self.keysym, self.char = x, y, state, keysym, char
 
 
+_last_ui = []
+
+
 def make_ui():
+    # One Tk root at a time, or PhotoImage binds to a dead interpreter
+    import tkinter
     from src.ui.interface import ShapeStudioUI
+    while _last_ui:
+        _last_ui.pop().root.destroy()
+    tkinter._default_root = None
     ex = CommandExecutor(Canvas(), Canvas())
     ShapeStudioUI._save_command_history = lambda self: None   # keep history.json clean
     ShapeStudioUI._load_command_history = lambda self: setattr(self, 'command_history', [])
     ui = ShapeStudioUI(ex)
     ui.root.withdraw()
+    _last_ui.append(ui)
     return ui
 
 
@@ -480,6 +489,41 @@ def test_mouse_across_layers():
     print("mouse across layers ok")
 
 
+def test_drag_after_alt_click():
+    """gray (a copy) drawn over base: click picks gray's shape, alt+click
+    reaches base's, and a plain drag then moves base's - not gray's."""
+    ui = make_ui()
+    ex = ui.executor
+    ex.execute("SWITCH MAIN")
+    ex.execute("POLY a 100,100 300,100 300,300 100,300")
+    ex.execute("LAYER COPY base gray")              # gray is above base
+    ex.execute("LAYER USE base")
+    ui._update_canvas_display()
+    m = ui.manipulator
+
+    click(ui, 150, 150)
+    assert (ex.main_layers.active, m.selection) == ('gray', ['a'])
+    sx, sy = screen(ui, 150, 150)
+    m._on_press(Ev(sx, sy, 0x20000), alt=True)
+    m._on_release(Ev(sx, sy))
+    assert (ex.main_layers.active, m.selection) == ('base', ['a'])
+
+    drag(ui, (150, 150), (170, 150))
+    assert last_cmds(ui) == ["MOVE a 20,0"], last_cmds(ui)
+    assert ex.main_layers.active == 'base'
+    base_a = ex.main_layers.get('base').shapes['a']
+    gray_a = ex.main_layers.get('gray').shapes['a']
+    assert base_a.attrs['geometry']['points'][0] == (120, 100)
+    assert gray_a.attrs['geometry']['points'][0] == (100, 100)
+    assert ex.layer_is_stale('gray')
+
+    # nothing selected under the pointer: the topmost shape is picked again
+    m.select([])
+    click(ui, 150, 150)
+    assert (ex.main_layers.active, m.selection) == ('gray', ['a'])
+    print("drag after alt+click ok")
+
+
 if __name__ == '__main__':
     test_default_layer()
     test_structure_commands()
@@ -492,4 +536,5 @@ if __name__ == '__main__':
     test_project_round_trip()
     test_undo()
     test_mouse_across_layers()
+    test_drag_after_alt_click()
     print("ALL PASSED")

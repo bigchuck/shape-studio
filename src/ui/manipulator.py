@@ -395,6 +395,14 @@ class CanvasManipulator:
                 hits += [(layer.name, n) for n in geo.pick(layer.shapes, pt, tol)]
         return hits
 
+    def _selected_under(self, hits):
+        """The first selected shape among (layer, name) hits, or None."""
+        key = self._layer_key()
+        for layer, name in hits:
+            if layer == key and name in self.selection:
+                return name
+        return None
+
     def _layer_key(self):
         """The active layer's name as _pick_all reports it (None on WIP)."""
         if self.executor.active_canvas_name != 'MAIN':
@@ -451,8 +459,14 @@ class CanvasManipulator:
             self.select([])
             self.drag = dict(start, kind='band', add=False)
             return
-        layer, top = hits[0]
-        self._enter_layer(layer)
+        # A selected shape under the pointer wins over whatever lies on top
+        # of it, so a shape reached with alt+click can then be dragged
+        under = self._selected_under(hits)
+        if under:
+            top = under
+        else:
+            layer, top = hits[0]
+            self._enter_layer(layer)
         if top not in self.selection:
             self.select([top])
         self.drag = dict(start, kind='move', clicked=top)
@@ -577,8 +591,7 @@ class CanvasManipulator:
             cursor = _CURSORS.get(handle[0], '')
         else:
             hits = self._pick_all(event)
-            on_selected = bool(hits) and hits[0][0] == self._layer_key() \
-                and hits[0][1] in self.selection
+            on_selected = self._selected_under(hits) is not None
             cursor = 'fleur' if on_selected else ('hand2' if hits else '')
         if self.widget.cget('cursor') != cursor:
             self.widget.config(cursor=cursor)
