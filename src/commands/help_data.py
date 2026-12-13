@@ -258,31 +258,43 @@ HELP = {
     'PROMOTE': {
         'synopsis': 'Move or copy a shape from WIP to MAIN',
         'usage': (
-            "PROMOTE [COPY] <shape>\n"
+            "PROMOTE [COPY] <shape> [AS <newname>]\n"
             "\n"
             "  COPY    Copy instead of move (shape stays in WIP)\n"
             "  shape   Shape name on WIP canvas\n"
+            "  AS      Give the shape a new name on MAIN. The new name\n"
+            "          fully replaces the old one (no link back to it).\n"
+            "          Error if <newname> already exists on MAIN.\n"
             "\n"
-            "Name collisions are resolved automatically with a suffix.\n"
+            "Without AS the shape keeps its name; a clash on MAIN is\n"
+            "resolved automatically with a suffix (_1, _2, ...).\n"
             "\n"
             "Examples:\n"
             "  PROMOTE tri\n"
-            "  PROMOTE COPY tri"
+            "  PROMOTE COPY tri\n"
+            "  PROMOTE COPY tri AS tri_v2\n"
+            "  PROMOTE tri AS hero"
         ),
     },
     'UNPROMOTE': {
         'synopsis': 'Move or copy a shape from MAIN back to WIP',
         'usage': (
-            "UNPROMOTE [COPY] <shape>\n"
+            "UNPROMOTE [COPY] <shape> [AS <newname>]\n"
             "\n"
             "  COPY    Copy instead of move (shape stays in MAIN)\n"
             "  shape   Shape name on MAIN canvas\n"
+            "  AS      Give the shape a new name on WIP. The new name\n"
+            "          fully replaces the old one (no link back to it).\n"
+            "          Error if <newname> already exists on WIP.\n"
             "\n"
-            "Name collisions are resolved automatically with a suffix.\n"
+            "Without AS the shape keeps its name; a clash on WIP is\n"
+            "resolved automatically with a suffix (_1, _2, ...).\n"
             "\n"
             "Examples:\n"
             "  UNPROMOTE tri\n"
-            "  UNPROMOTE COPY tri"
+            "  UNPROMOTE COPY tri\n"
+            "  UNPROMOTE COPY tri AS tri_v2\n"
+            "  UNPROMOTE tri AS hero"
         ),
     },
     'STASH': {

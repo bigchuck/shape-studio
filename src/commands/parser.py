@@ -553,47 +553,41 @@ class CommandParser:
         }
         
     def _parse_promote(self, parts):
-        """Parse PROMOTE command: PROMOTE [COPY] <shape>"""
-        if len(parts) < 2:
-            raise MissingParamsError("PROMOTE requires: PROMOTE [COPY] <shape>")
-        
-        # Check for COPY modifier
-        if parts[1].upper() == 'COPY':
-            if len(parts) < 3:
-                raise ValueError("PROMOTE COPY requires shape name")
-            mode = 'copy'
-            shape_name = parts[2]
-        else:
-            mode = 'move'
-            shape_name = parts[1]
-        
-        return {
-            'command': 'PROMOTE',
-            'name': shape_name,
-            'mode': mode
-        }
-        
+        """Parse PROMOTE command: PROMOTE [COPY] <shape> [AS <newname>]"""
+        return self._parse_transfer('PROMOTE', parts)
+
     def _parse_unpromote(self, parts):
-        """Parse UNPROMOTE command: UNPROMOTE [COPY] <shape>"""
+        """Parse UNPROMOTE command: UNPROMOTE [COPY] <shape> [AS <newname>]"""
+        return self._parse_transfer('UNPROMOTE', parts)
+
+    def _parse_transfer(self, command, parts):
+        """Shared PROMOTE/UNPROMOTE syntax: <CMD> [COPY] <shape> [AS <newname>]"""
+        syntax = f"{command} [COPY] <shape> [AS <newname>]"
         if len(parts) < 2:
-            raise MissingParamsError("UNPROMOTE requires: UNPROMOTE [COPY] <shape>")
-        
-        # Check for COPY modifier
-        if parts[1].upper() == 'COPY':
-            if len(parts) < 3:
-                raise ValueError("UNPROMOTE COPY requires shape name")
+            raise MissingParamsError(f"{command} requires: {syntax}")
+
+        rest = parts[1:]
+        mode = 'move'
+        if rest[0].upper() == 'COPY':
             mode = 'copy'
-            shape_name = parts[2]
-        else:
-            mode = 'move'
-            shape_name = parts[1]
-        
+            rest = rest[1:]
+            if not rest:
+                raise ValueError(f"{command} COPY requires shape name")
+
+        shape_name = rest[0]
+        new_name = None
+        if len(rest) > 1:
+            if rest[1].upper() != 'AS' or len(rest) != 3:
+                raise ValueError(f"{command}: expected {syntax}")
+            new_name = rest[2]
+
         return {
-            'command': 'UNPROMOTE',
+            'command': command,
             'name': shape_name,
-            'mode': mode
+            'mode': mode,
+            'new_name': new_name,
         }
-        
+
     def _parse_stash(self, parts):
         """Parse STASH command: STASH <shape>"""
         if len(parts) < 2:

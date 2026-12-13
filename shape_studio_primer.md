@@ -298,17 +298,21 @@ Clearing a canvas you type at the prompt also resets that canvas to its startup 
 
 ### PROMOTE — WIP → MAIN
 ```
-PROMOTE <name>           # move (shape leaves WIP)
-PROMOTE COPY <name>      # copy (shape stays in WIP too)
+PROMOTE <name>                    # move (shape leaves WIP)
+PROMOTE COPY <name>               # copy (shape stays in WIP too)
+PROMOTE COPY <name> AS <newname>  # copy under a new name on MAIN
 ```
 
 ### UNPROMOTE — MAIN → WIP
 ```
-UNPROMOTE <name>         # move
-UNPROMOTE COPY <name>    # copy
+UNPROMOTE <name>                    # move
+UNPROMOTE COPY <name>               # copy
+UNPROMOTE COPY <name> AS <newname>  # copy under a new name on WIP
 ```
 
-Name collisions are resolved automatically with a suffix.
+Without `AS`, the shape keeps its name and a clash on the target canvas is resolved automatically with a suffix (`tri_1`). The suffixed copy still answers to its original name in some lookups, which can be confusing when the same name exists on both canvases.
+
+With `AS <newname>` the shape gets that name outright: no suffix and no link back to the old name. If `<newname>` is already taken on the target canvas, the command fails instead of adding a suffix. `AS` works with or without `COPY` (a move plus rename in one step).
 
 ---
 
@@ -1171,8 +1175,8 @@ RENAME  <old> <new>
 # Canvases
 SWITCH WIP|MAIN
 CLEAR [WIP|MAIN|STASH] ALL
-PROMOTE      [COPY] <name>      # WIP → MAIN
-UNPROMOTE    [COPY] <name>      # MAIN → WIP
+PROMOTE      [COPY] <name> [AS <new>]   # WIP → MAIN
+UNPROMOTE    [COPY] <name> [AS <new>]   # MAIN → WIP
 
 # Stash (in-memory)
 STASH   <name>

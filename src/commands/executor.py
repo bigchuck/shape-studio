@@ -753,76 +753,72 @@ class CommandExecutor:
         
     def _execute_promote(self, cmd_dict, command_text):
         """Execute PROMOTE command - move/copy shape from WIP to Main"""
-        shape_name = cmd_dict['name']
-        mode = cmd_dict['mode']
-        
-        # Check shape exists on WIP
-        if shape_name not in self.wip_shapes:
-            raise ValueError(f"Shape '{shape_name}' not found on WIP canvas")
-        
-        shape = self.wip_shapes[shape_name]
-        
-        # Deep copy the shape
-        promoted_shape = copy.deepcopy(shape)
-        promoted_shape.add_history('PROMOTE', command_text)
-        
-        # Resolve name collision; set canonical_name on the copy
-        storage_name = self._resolve_collision(shape_name, self.main_shapes)
-        promoted_shape.canonical_name = shape_name
-        if storage_name != shape_name:
-            promoted_shape.name = storage_name
-            self._log_collision(shape_name, storage_name, 'MAIN')
-        
-        # Add to Main canvas
-        self.main_canvas.add_shape(promoted_shape)
-        self.main_shapes[storage_name] = promoted_shape
-        
-        # If move mode, remove from WIP
-        if mode == 'move':
-            del self.wip_shapes[shape_name]
-            if self.workwith == shape_name:
-                self.workwith = None
-            # SYNC FIX: Rebuild WIP canvas shape list from registry
-            self.wip_canvas.sync_shapes(self.wip_shapes)
-            return f"Promoted '{shape_name}' from WIP to MAIN (moved)"
-        else:  # copy mode
-            return f"Promoted '{shape_name}' from WIP to MAIN (copied)"
-        
+        return self._transfer_shape(cmd_dict, command_text, 'PROMOTE',
+                                    'WIP', 'MAIN', 'Promoted')
+
     def _execute_unpromote(self, cmd_dict, command_text):
         """Execute UNPROMOTE command - move/copy shape from Main to WIP"""
+        return self._transfer_shape(cmd_dict, command_text, 'UNPROMOTE',
+                                    'MAIN', 'WIP', 'Unpromoted')
+
+    def _transfer_shape(self, cmd_dict, command_text, command,
+                        src_name, dst_name, verb):
+        """Move or copy a shape between the WIP and MAIN registries.
+
+        Without AS the copy keeps its name; a clash on the target is
+        resolved with a _N suffix and canonical_name keeps the original.
+        With AS <newname> the new name becomes both name and
+        canonical_name (no link back to the source name), and a clash on
+        the target is an error instead of a suffix.
+        """
+        canvases = {
+            'WIP': (self.wip_shapes, self.wip_canvas),
+            'MAIN': (self.main_shapes, self.main_canvas),
+        }
+        src_shapes, src_canvas = canvases[src_name]
+        dst_shapes, dst_canvas = canvases[dst_name]
+
         shape_name = cmd_dict['name']
         mode = cmd_dict['mode']
-        
-        # Check shape exists on Main
-        if shape_name not in self.main_shapes:
-            raise ValueError(f"Shape '{shape_name}' not found on MAIN canvas")
-        
-        shape = self.main_shapes[shape_name]
-        
-        # Deep copy the shape
-        unpromoted_shape = copy.deepcopy(shape)
-        unpromoted_shape.add_history('UNPROMOTE', command_text)
-        
-        # Resolve name collision; set canonical_name on the copy
-        storage_name = self._resolve_collision(shape_name, self.wip_shapes)
-        unpromoted_shape.canonical_name = shape_name
-        if storage_name != shape_name:
-            unpromoted_shape.name = storage_name
-            self._log_collision(shape_name, storage_name, 'WIP')
-        
-        # Add to WIP canvas
-        self.wip_canvas.add_shape(unpromoted_shape)
-        self.wip_shapes[storage_name] = unpromoted_shape
-        
-        # If move mode, remove from Main
+        new_name = cmd_dict.get('new_name')
+
+        if shape_name not in src_shapes:
+            raise ValueError(f"Shape '{shape_name}' not found on {src_name} canvas")
+
+        if new_name is not None and new_name in dst_shapes:
+            raise ValueError(
+                f"{command}: '{new_name}' already exists on {dst_name} canvas"
+            )
+
+        moved = copy.deepcopy(src_shapes[shape_name])
+        moved.add_history(command, command_text)
+
+        if new_name is not None:
+            storage_name = new_name
+            moved.name = new_name
+            moved.canonical_name = new_name
+        else:
+            storage_name = self._resolve_collision(shape_name, dst_shapes)
+            moved.canonical_name = shape_name
+            if storage_name != shape_name:
+                moved.name = storage_name
+                self._log_collision(shape_name, storage_name, dst_name)
+
+        dst_canvas.add_shape(moved)
+        dst_shapes[storage_name] = moved
+
         if mode == 'move':
-            del self.main_shapes[shape_name]
-            # SYNC FIX: Rebuild Main canvas shape list from registry
-            self.main_canvas.sync_shapes(self.main_shapes)
-            return f"Unpromoted '{shape_name}' from MAIN to WIP (moved)"
-        else:  # copy mode
-            return f"Unpromoted '{shape_name}' from MAIN to WIP (copied)"
-            
+            del src_shapes[shape_name]
+            if src_name == 'WIP' and self.workwith == shape_name:
+                self.workwith = None
+            src_canvas.sync_shapes(src_shapes)
+
+        what = 'moved' if mode == 'move' else 'copied'
+        if storage_name != shape_name:
+            return (f"{verb} '{shape_name}' from {src_name} to {dst_name} "
+                    f"as '{storage_name}' ({what})")
+        return f"{verb} '{shape_name}' from {src_name} to {dst_name} ({what})"
+
     def _execute_stash(self, cmd_dict, command_text):
         """Execute STASH command - move shape to temporary storage"""
         shape_name = cmd_dict['name']
