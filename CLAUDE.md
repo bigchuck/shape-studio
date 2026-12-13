@@ -19,6 +19,7 @@ venv\Scripts\python test_fuse.py                # FUSE (union geometry, holes, H
 venv\Scripts\python test_layers.py              # MAIN layers: LAYER commands, layer:name, locks, drawing, project, undo, mouse
 venv\Scripts\python test_promote.py             # PROMOTE/UNPROMOTE ... AS
 venv\Scripts\python test_import.py              # IMPORT, re-import replaces in place (temp files in interface/_test_import)
+venv\Scripts\python test_stale.py               # stale tracking of copied layers (sources, ACCEPT, FUSE, project)
 venv\Scripts\python test_config.py              # config tests; set PYTHONIOENCODING=utf-8 or it crashes printing box chars
 venv\Scripts\python tools/runlog.py list|show|diff|varying|report   # analyse BATCH run logs (output/<dir>/runs.jsonl)
 ```

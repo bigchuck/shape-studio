@@ -3,7 +3,13 @@ Shape classes for Shape Studio - Phase 2 with Attributes Dictionary
 Base Shape class and implementations for Line, Polygon, and ShapeGroup
 """
 import math
+import uuid
 from datetime import datetime
+
+
+def new_uid():
+    """A fresh stable shape id (kept through RENAME; see core/lineage.py)"""
+    return uuid.uuid4().hex[:12]
 
 
 class Shape:
@@ -12,6 +18,7 @@ class Shape:
     def __init__(self, name, shape_type):
         self.name = name  # Direct attribute - core identity
         self.attrs = {
+            'uid': new_uid(),
             'type': shape_type,
             'geometry': {},      # Shape-specific: points, start/end, members
             'style': {

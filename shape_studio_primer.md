@@ -351,6 +351,7 @@ LAYER RENAME <old> <new>
 LAYER DELETE <name> [CONFIRM]                 # CONFIRM needed if it has shapes
 LAYER MOVE <shape> <layer>                    # a group moves with its members
 LAYER RESET                                   # back to one empty 'base'
+LAYER ACCEPT <name>                           # mark a stale layer current again
 ```
 
 Layer names use letters, digits, `_` and `-`.
@@ -379,6 +380,27 @@ A style changes how a layer is drawn. It never changes the shapes, so going back
 | `ASIS` | the shapes' own colors, fills and widths (default) |
 | `WIRE` | outlines only, no fill |
 | `GRAY [value]` | every shape filled with one gray, then a faint outline of each polygon on top, so you can still see the members of a composite. `value` is 0–255 or a color; default `#dddddd` |
+
+### Stale layers
+
+A copy goes out of date when its original changes. `LAYER COPY` remembers, for every polygon and line, which shape it was copied from and what that shape looked like. Any layer can be a source, so a `fuse1` copied from `gray` tracks `gray`, and `gray` tracks `base`. Only the direct source counts.
+
+A layer is **stale** when one of its shapes' sources has a different geometry now, or has been deleted:
+
+```
+LAYER
+MAIN layers (top first, > = active, * = stale):
+  > paint     3 shape(s)  [ASIS]
+    gray*     2 shape(s)  [GRAY #dddddd]  stale: base:a, base:b changed; base:f deleted
+    base      2 shape(s)  [ASIS, locked]
+```
+
+- **Counts as a change:** anything that moves a point, whether MOVE, ROTATE, SCALE, RESIZE, DEFORM, RIGID, REFLECT, HOLLOW, UNHOLLOW, a re-IMPORT, the mouse or UNDO. A shape moved away and back again is unchanged.
+- **Doesn't count:** COLOR, FILL, WIDTH, ALPHA, ZORDER and RENAME (a renamed source is still found).
+- **Groups and FUSE:** a group is stale when a member is. The polygon made by `FUSE` keeps the sources of everything fused into it, so a fused shape still notices when its originals change.
+- **Where it shows:** `LAYER LIST` (and `*` beside the layer in the MAIN indicator), `LAYER USE`, and `INFO`, which shows "Copied from:" and "Stale:" for a single shape.
+- **Clearing it:** nothing updates by itself, because your regrouping and fusing can't be redone automatically. Fix what needs fixing, then `LAYER ACCEPT gray` marks the layer current again. ACCEPT works on a locked layer.
+- **Fresh starts:** a shape brought in with `LOAD` starts fresh, with no source. A `PROMOTE`/`UNPROMOTE COPY` is a new shape of its own.
 
 ### Hidden and locked layers
 
@@ -1280,6 +1302,7 @@ LAYER RENAME <old> <new>
 LAYER DELETE <name> [CONFIRM]
 LAYER MOVE <shape> <layer>
 LAYER RESET
+LAYER ACCEPT <name>                       # stale layer -> current
 
 # Stash (in-memory)
 STASH   <name>

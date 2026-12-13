@@ -603,6 +603,7 @@ class CommandParser:
             LAYER DELETE <name> [CONFIRM]
             LAYER MOVE <shape> <layer>
             LAYER RESET
+            LAYER ACCEPT <name>
         """
         args = parts[1:]
         if not args:
@@ -631,7 +632,7 @@ class CommandParser:
             need(2, "COPY <src> <new>")
             return {'command': 'LAYER', 'action': 'COPY', 'name': rest[0],
                     'new_name': rest[1]}
-        if action in ('USE', 'SHOW', 'HIDE', 'LOCK', 'UNLOCK'):
+        if action in ('USE', 'SHOW', 'HIDE', 'LOCK', 'UNLOCK', 'ACCEPT'):
             need(1, f"{action} <name>")
             return {'command': 'LAYER', 'action': action, 'name': rest[0]}
         if action == 'ORDER':
@@ -680,7 +681,7 @@ class CommandParser:
                     'layer': rest[1]}
         raise ValueError(
             f"Unknown LAYER action '{args[0]}'. Use LIST, NEW, COPY, USE, SHOW, HIDE, "
-            "LOCK, UNLOCK, ORDER, STYLE, RENAME, DELETE, MOVE or RESET"
+            "LOCK, UNLOCK, ORDER, STYLE, RENAME, DELETE, MOVE, RESET or ACCEPT"
         )
 
     def _parse_stash(self, parts):

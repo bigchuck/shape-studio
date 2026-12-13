@@ -11,6 +11,7 @@ import random
 from pathlib import Path
 from datetime import datetime
 from src.core.layers import LayerStack, Layer, check_layer_name, parse_gray
+from src.core import lineage
 from src.core.shape import Line, Polygon, ShapeGroup
 from src.commands.parser import CommandParser
 from src.core.procedural import ProceduralGenerators
@@ -322,14 +323,32 @@ class CommandExecutor:
     def _layer_list(self):
         stack = self.main_layers
         width = max(len(n) for n in stack.names())
-        lines = ["MAIN layers (top first, > = active):"]
+        index = lineage.build_index(stack)
+        lines = ["MAIN layers (top first, > = active, * = stale):"]
         for layer in reversed(stack.layers):
             mark = '>' if layer.name == stack.active else ' '
             count = sum(1 for s in layer.shapes.values()
                         if not s.attrs['relationships']['group'])
-            lines.append(f"  {mark} {layer.name:<{width}}  {count:>3} shape(s)  "
-                         f"[{layer.flags()}]")
+            stale = lineage.describe(lineage.layer_problems(layer, index))
+            star = '*' if stale else ' '
+            lines.append(f"  {mark} {layer.name:<{width}}{star} {count:>3} shape(s)  "
+                         f"[{layer.flags()}]" + (f"  stale: {stale}" if stale else ""))
         return "\n".join(lines)
+
+    def layer_is_stale(self, name):
+        """True if a MAIN layer has shapes whose sources changed or went."""
+        stack = self.main_layers
+        problems = lineage.layer_problems(stack.get(name), lineage.build_index(stack))
+        return bool(problems['changed'] or problems['deleted'])
+
+    def _layer_accept(self, stack, cmd_dict):
+        layer = stack.get(cmd_dict['name'])
+        index = lineage.build_index(stack)
+        before = lineage.describe(lineage.layer_problems(layer, index))
+        if not before:
+            return f"Layer '{layer.name}' is not stale - nothing to accept"
+        lineage.accept(layer, index)
+        return f"Layer '{layer.name}' accepted as current (was stale: {before})"
 
     def _layer_new(self, stack, cmd_dict):
         name = cmd_dict['name']
@@ -346,20 +365,39 @@ class CommandExecutor:
         src = stack.get(cmd_dict['name'])
         new = Layer(cmd_dict['new_name'])
         # One deepcopy of the whole registry keeps group/member links intact
-        new.shapes = copy.deepcopy(src.shapes)
+        memo = {}
+        new.shapes = copy.deepcopy(src.shapes, memo)
+        # Each copy gets its own id and, for polygons and lines, a record
+        # of the shape it came from (stale tracking; groups go by members)
+        done = set()
+        for top in src.shapes.values():
+            for original in lineage.walk(top):
+                if id(original) in done:
+                    continue
+                done.add(id(original))
+                twin = memo[id(original)]
+                twin.attrs['uid'] = lineage.new_uid()
+                if isinstance(twin, ShapeGroup):
+                    twin.attrs.pop('sources', None)
+                else:
+                    twin.attrs['sources'] = [lineage.source_record(original, src.name)]
         for shape in new.shapes.values():
             shape.add_history('LAYER', f"LAYER COPY {src.name} {new.name}")
         new.style, new.gray = src.style, src.gray
         stack.add(new, stack.index(src.name) + 1)
         stack.active = new.name
+        count = sum(1 for sh in new.shapes.values()
+                    if not sh.attrs['relationships']['group'])
         return (f"Layer '{src.name}' copied to '{new.name}' "
-                f"({len(new.shapes)} shapes); '{new.name}' is active")
+                f"({count} shape(s)); '{new.name}' is active")
 
     def _layer_use(self, stack, cmd_dict):
         layer = stack.get(cmd_dict['name'])
         stack.active = layer.name
         notes = [n for n, on in (('hidden', not layer.visible),
-                                 ('locked', layer.locked)) if on]
+                                 ('locked', layer.locked),
+                                 ('stale - see LAYER LIST', self.layer_is_stale(layer.name)))
+                 if on]
         return f"Active layer: {layer.name}" + (f" ({', '.join(notes)})" if notes else "")
 
     def _layer_show(self, stack, cmd_dict):
@@ -1115,6 +1153,8 @@ class CommandExecutor:
 
         moved = copy.deepcopy(src_shapes[shape_name])
         moved.add_history(command, command_text)
+        if mode == 'copy':
+            lineage.renew_uids(moved)
 
         if new_name is not None:
             storage_name = new_name
@@ -1305,6 +1345,19 @@ class CommandExecutor:
         rel = shape.attrs['relationships']
         if rel['group']:
             info.append(f"In group: {rel['group']}")
+
+        # Where a copied/fused shape came from, and whether that changed
+        sources = lineage.merged_sources(shape)
+        if sources and location.startswith('MAIN'):
+            index = lineage.build_index(self.main_layers)
+            checked = [lineage.check(rec, index) for rec in sources]
+            names = sorted({where for _, where in checked})
+            shown = ', '.join(names[:6]) + (f" +{len(names) - 6} more" if len(names) > 6 else "")
+            info.append(f"Copied from: {shown}")
+            problems = {'changed': sorted({w for st, w in checked if st == 'changed'}),
+                        'deleted': sorted({w for st, w in checked if st == 'deleted'})}
+            stale = lineage.describe(problems)
+            info.append(f"Stale: {stale}" if stale else "Stale: no")
         
         # Procedural info
         proc = shape.attrs.get('procedure')
@@ -1486,6 +1539,7 @@ class CommandExecutor:
 
         if shape_data.get('type') == 'ShapeGroup':
             group = self._place_stored_group(shape_data, name, shapes, command_text)
+            lineage.fresh_start(group)
             self._sync_active_canvas()
             members = ', '.join(m.name for m in group.attrs['geometry']['members'])
             return (f"Loaded group '{shape_name}' as '{group.name}' ({members}) "
@@ -1493,6 +1547,7 @@ class CommandExecutor:
 
         shape = self._deserialize_shape(shape_data)
         shape.add_history('LOAD', command_text)
+        lineage.fresh_start(shape)
         storage_name = self._add_named_shape(shape, name, shapes)
 
         named = f" as '{storage_name}'" if storage_name != shape_name else ''
@@ -4286,6 +4341,9 @@ class CommandExecutor:
         fused.attrs['style'] = copy.deepcopy(group.attrs['style'])
         fused.attrs['style']['z_coord'] = min(m.attrs['style']['z_coord'] for m in members)
         fused.attrs['fused_from'] = [m.name for m in members]
+        sources = lineage.merged_sources(group)
+        if sources:
+            fused.attrs['sources'] = sources
         fused.add_history('FUSE', command_text)
 
         # Drop the group, any nested groups and the members from the canvas

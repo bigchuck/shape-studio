@@ -359,7 +359,8 @@ class ShapeStudioUI:
             layer = layers.active_layer
             flags = ''.join(f" ({f})" for f, on in (('hidden', not layer.visible),
                                                     ('locked', layer.locked)) if on)
-            layer_text = f" [{layer.name}{flags}]" if len(layers.layers) > 1 or flags else ""
+            stale = '*' if len(layers.layers) > 1 and self.executor.layer_is_stale(layer.name) else ''
+            layer_text = f" [{layer.name}{stale}{flags}]" if len(layers.layers) > 1 or flags else ""
             self.canvas_indicator.config(text=f"Active: MAIN{layer_text}", bg='green')
             self.switch_btn.config(text="< Switch to WIP")
             self.status_label.config(
