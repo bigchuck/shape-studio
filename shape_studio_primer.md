@@ -436,6 +436,17 @@ LOAD_PROJECT B
 LOAD xfer/pair                     # a, b and the group pair
 ```
 
+### IMPORT — shapes from PaintScan
+
+```
+IMPORT <path>          # interface/<path>.json → a polygon on the active canvas
+IMPORT sa227/E         # subfolders allowed; .json optional
+```
+
+The file holds `{"source": {"w": W, "h": H}, "points": [[x, y], ...]}` and optionally `"holes"` (the format `STORE POINTS` writes). The source frame is scaled by one factor and centered, so the whole frame fits the canvas without distortion. The shape is named after the file and goes into the active canvas; on MAIN, into the active layer. Self-intersecting outlines are rejected.
+
+**Re-importing replaces.** If a shape with that name is already there (in the active layer, on MAIN), IMPORT replaces its outline and holes in place. Its color, fill, width, alpha, zorder, layer and group membership stay, so styling the painted shapes is done once, and each new PaintScan export of `E` just updates `E`. A shape in another layer with the same name is a different shape and isn't touched. If the name belongs to a group or a line, IMPORT is refused. A saved pre-HOLLOW outline is dropped, since it belonged to the old shape. A locked layer refuses IMPORT.
+
 ---
 
 ## Saving PNGs
@@ -1277,6 +1288,7 @@ UNSTASH [MOVE] <name>
 # Store (on disk)
 STORE [GLOBAL] [<dir>/]<name>
 LOAD  <name> [AS <new>]
+IMPORT <path>                    # interface/<path>.json; same name again = replace in place
 REGEN <output path> [AS <new>]   # rebuild a BATCH image's shapes from runs.jsonl
 
 # Saving

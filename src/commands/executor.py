@@ -1658,25 +1658,45 @@ class CommandExecutor:
         # --- build and place on the active canvas ---
         shape_name = Path(rel_path).stem
         shapes = self.get_active_shapes()
-        
+        where = self.active_canvas_name
+        if where == 'MAIN' and len(self.main_layers.layers) > 1:
+            where = f"MAIN layer '{self.main_layers.active}'"
+        source_note = (f"from {filepath} (source {source_w:g}x{source_h:g}, "
+                       f"scale {scale:g})")
+
+        # Same name already here: a re-export of the same PaintScan shape.
+        # The outline is replaced in place, so style, zorder, layer and
+        # group membership stay as they were.
+        existing = shapes.get(shape_name)
+        if existing is not None:
+            if not isinstance(existing, Polygon):
+                raise ValueError(
+                    f"IMPORT: '{shape_name}' on {where} is a {existing.attrs['type']}, "
+                    f"not a polygon - RENAME or DELETE it first"
+                )
+            existing.attrs['geometry']['points'] = points
+            existing._set_holes(holes)
+            # A pre-HOLLOW outline belongs to the old shape
+            existing.attrs.pop('hollow', None)
+            existing.add_history('IMPORT', command_text)
+            self._sync_active_canvas()
+            return (
+                f"Replaced '{shape_name}' on {where} with {len(points)} points"
+                + (f" and {len(holes)} hole(s)" if holes else "")
+                + f" {source_note} (style and zorder kept)"
+            )
+
         polygon = Polygon(shape_name, points, holes or None)
         polygon.add_history('IMPORT', command_text)
         
-        storage_name = self._resolve_collision(shape_name, shapes)
         polygon.canonical_name = shape_name
-        if storage_name != shape_name:
-            polygon.name = storage_name
-            self._log_collision(shape_name, storage_name, self.active_canvas_name)
-        
         self.active_canvas.add_shape(polygon)
-        shapes[storage_name] = polygon
+        shapes[shape_name] = polygon
         
         return (
             f"Imported {len(points)} points"
             + (f" and {len(holes)} hole(s)" if holes else "")
-            + f" from {filepath} "
-            f"(source {source_w:g}x{source_h:g}, scale {scale:g}) "
-            f"as '{storage_name}' on {self.active_canvas_name}"
+            + f" {source_note} as '{shape_name}' on {where}"
         )
     
     def _execute_save_project(self, cmd_dict, command_text):
