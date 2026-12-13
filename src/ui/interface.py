@@ -355,10 +355,15 @@ class ShapeStudioUI:
                 text=f"Active: WIP{ww_text} | up/dn for history | ESC/F11 = fullscreen"
             )
         else:
-            self.canvas_indicator.config(text="Active: MAIN", bg='green')
+            layers = self.executor.main_layers
+            layer = layers.active_layer
+            flags = ''.join(f" ({f})" for f, on in (('hidden', not layer.visible),
+                                                    ('locked', layer.locked)) if on)
+            layer_text = f" [{layer.name}{flags}]" if len(layers.layers) > 1 or flags else ""
+            self.canvas_indicator.config(text=f"Active: MAIN{layer_text}", bg='green')
             self.switch_btn.config(text="< Switch to WIP")
             self.status_label.config(
-                text=f"Active: MAIN{ww_text} | up/dn for history | ESC/F11 = fullscreen"
+                text=f"Active: MAIN{layer_text}{ww_text} | up/dn for history | ESC/F11 = fullscreen"
             )
 
         self._update_toggle_buttons()
@@ -570,6 +575,8 @@ class ShapeStudioUI:
         else:
             done = 'Undid' if verb == 'UNDO' else 'Redid'
             self._log_output(f"    >> {done}: {label}")
+        # Undo can change MAIN's active layer
+        self._update_canvas_indicators()
         self.status_label.config(text=f"{verb}: {label or 'nothing to ' + verb.lower()}")
         self._update_canvas_display()
 

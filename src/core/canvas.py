@@ -22,6 +22,11 @@ class Canvas:
         self.draw = ImageDraw.Draw(self.image)
         self.shapes = []
         self.next_z_coord = 0
+        # MAIN only: a callable returning the LayerStack. When set, the
+        # shape list is every layer's shapes and drawing goes layer by
+        # layer (see _draw_shapes). solo_layer draws just that layer.
+        self.layer_provider = None
+        self.solo_layer = None
         
         # Display options
         self.show_rulers = True
@@ -86,7 +91,11 @@ class Canvas:
         # paint them twice. Groups whose members aren't registered (LOAD of
         # a stored group) are kept so they still draw.
         from src.core.shape import ShapeGroup
-        shapes = list(shapes_dict.values())
+        if self.layer_provider is not None:
+            # Layered canvas: always every layer, whatever dict was passed
+            shapes = self.layer_provider().all_shapes()
+        else:
+            shapes = list(shapes_dict.values())
         present = {id(s) for s in shapes}
 
         def covered(group):
@@ -142,15 +151,41 @@ class Canvas:
         if self.markers == 'under':
             self._draw_markers(self.draw)
 
-        # Sort shapes by z_coord (lower z_coord drawn first = further back)
-        sorted_shapes = sorted(self.shapes, key=lambda s: s.attrs['style']['z_coord'])
-
-        for shape in sorted_shapes:
-            shape.draw(self.draw)
+        self._draw_shapes(self.draw)
 
         # Markers ON TOP: every marker shows
         if self.markers == 'top':
             self._draw_markers(self.draw)
+
+    def _draw_shapes(self, draw):
+        """Draw the shape list: by z_coord, or on a layered canvas layer by
+        layer (bottom first, hidden layers skipped) in each layer's style.
+        A shape not (yet) in any layer's registry counts as the active
+        layer's - add_shape can run before the registry entry is made."""
+        def by_z(shapes):
+            return sorted(shapes, key=lambda s: s.attrs['style']['z_coord'])
+
+        if self.layer_provider is None:
+            for shape in by_z(self.shapes):
+                shape.draw(draw)
+            return
+
+        from src.core.layers import draw_layer
+        stack = self.layer_provider()
+        where = {}
+        for i, layer in enumerate(stack.layers):
+            for shape in layer.shapes.values():
+                where[id(shape)] = i
+        active = stack.index(stack.active)
+        buckets = [[] for _ in stack.layers]
+        for shape in self.shapes:
+            buckets[where.get(id(shape), active)].append(shape)
+        for layer, bucket in zip(stack.layers, buckets):
+            if not layer.visible:
+                continue
+            if self.solo_layer is not None and layer.name != self.solo_layer:
+                continue
+            draw_layer(draw, layer, by_z(bucket))
 
     MARKER_ARM = 2                   # cross is 2*arm+1 = 5px across
     MARKER_COLOR = (180, 60, 60)     # same muted red as border and ticks
@@ -550,12 +585,7 @@ class Canvas:
         image = Image.new('RGB', (self.width, self.height), bg_color)
         draw = ImageDraw.Draw(image, 'RGBA')  # RGBA for transparency
         
-        # Sort shapes by z_coord (lowest first = back to front)
-        sorted_shapes = sorted(self.shapes, key=lambda s: s.attrs['style']['z_coord'])
-        
-        # Render each shape using its own draw() method
-        for shape in sorted_shapes:
-            shape.draw(draw)
+        self._draw_shapes(draw)
         
         # Convert RGBA to RGB for return
         if image.mode == 'RGBA':

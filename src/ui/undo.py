@@ -2,7 +2,7 @@
 Undo / redo for the interactive UI.
 
 Before a command runs, the UI takes a snapshot of the shape state (both
-canvas registries, the stash and the z-order counters). If the command
+canvas registries (MAIN's layers), the stash and the z-order counters). If the command
 changed that state, the snapshot is pushed so UNDO can restore it.
 Only shapes are restored - files a command wrote (SAVE, STORE, BATCH
 output) are not touched, and the active canvas stays as it is.
@@ -20,7 +20,7 @@ class UndoStack:
     def snapshot(self):
         """Serialized shape state, or None if it can't be pickled."""
         ex = self.executor
-        state = (ex.wip_shapes, ex.main_shapes, ex.stash,
+        state = (ex.wip_shapes, ex.main_layers, ex.stash,
                  ex.wip_canvas.next_z_coord, ex.main_canvas.next_z_coord)
         try:
             return pickle.dumps(state, protocol=pickle.HIGHEST_PROTOCOL)
@@ -41,12 +41,12 @@ class UndoStack:
 
     def _restore(self, data):
         ex = self.executor
-        wip, main, stash, wip_z, main_z = pickle.loads(data)
+        wip, layers, stash, wip_z, main_z = pickle.loads(data)
         # Keep the dict objects themselves - other code holds references
-        for target, source in ((ex.wip_shapes, wip), (ex.main_shapes, main),
-                               (ex.stash, stash)):
+        for target, source in ((ex.wip_shapes, wip), (ex.stash, stash)):
             target.clear()
             target.update(source)
+        ex.main_layers.restore(layers)
         ex.wip_canvas.next_z_coord = wip_z
         ex.main_canvas.next_z_coord = main_z
         ex.wip_canvas.sync_shapes(ex.wip_shapes)

@@ -43,6 +43,8 @@ SWITCH MAIN
 
 Shapes on WIP and MAIN are entirely separate. A shape named `s1` on WIP is a different object from a shape named `s1` on MAIN.
 
+MAIN is also split into **layers** (see [Layers on MAIN](#layers-on-main)). Until you make a second layer, everything is in the one startup layer, `base`, and MAIN behaves as a single canvas.
+
 ---
 
 ## Getting Help In-App
@@ -201,6 +203,8 @@ The blue hint at the right of the bar above the canvas always lists what you can
 
 Scaling and rotating pivot on the shape's centroid, just like the typed commands. Generated commands always name the shape, so WORKWITH isn't involved.
 
+On MAIN with several layers, a click looks through every visible, unlocked layer, topmost layer first. If the shape is in another layer, `LAYER USE <layer>` runs first, so the commands that follow use plain names. Alt+click steps down through the layers as well. Locked and hidden layers are clicked through. Box-select, shift+click and ctrl+A only work in the active layer, and select nothing if it is hidden or locked.
+
 ### Groups with the mouse
 
 Shift+click is the group constructor. These are ordinary groups: they stay until you ungroup them, so you can build several, and deselecting changes nothing.
@@ -220,7 +224,7 @@ A box selection that isn't grouped is **loose**: it moves, nudges, rotates and m
 
 ### UNDO / REDO
 
-`UNDO` (ctrl+Z) restores the shapes on both canvases and the stash to how they were before the last command that changed them; `REDO` (ctrl+Y) re-applies it. A multi-shape drag is one step; up to 50 steps are kept. They work for typed commands too, but only for shapes — files already written by `SAVE`, `STORE` or `BATCH` stay, and the active canvas isn't switched back. Interactive only; not for scripts.
+`UNDO` (ctrl+Z) restores the shapes on both canvases (MAIN's layers included) and the stash to how they were before the last command that changed them; `REDO` (ctrl+Y) re-applies it. A multi-shape drag is one step; up to 50 steps are kept. They work for typed commands too, but only for shapes — files already written by `SAVE`, `STORE` or `BATCH` stay, and the active canvas isn't switched back. Interactive only; not for scripts.
 
 ---
 
@@ -275,12 +279,12 @@ The shape's original (canonical) name is preserved internally; the display name 
 ```
 CLEAR [WIP|MAIN|STASH] ALL   # ALL flag required; omit target to use active canvas
 CLEAR ALL                     # clear active canvas
-CLEAR MAIN ALL                # clear MAIN specifically
+CLEAR MAIN ALL                # clear MAIN (every unlocked layer; the layers stay)
 CLEAR STASH ALL               # clear the stash
 
 LIST                   # shapes on active canvas
 LIST WIP               # shapes on WIP
-LIST MAIN              # shapes on MAIN
+LIST MAIN              # shapes in MAIN's active layer
 LIST STASH             # shapes in stash
 LIST STORE             # top of project store (disk): subfolders/ and shapes
 LIST STORE sa227/LCH   # one subfolder of the project store
@@ -313,6 +317,82 @@ UNPROMOTE COPY <name> AS <newname>  # copy under a new name on WIP
 Without `AS`, the shape keeps its name and a clash on the target canvas is resolved automatically with a suffix (`tri_1`). The suffixed copy still answers to its original name in some lookups, which can be confusing when the same name exists on both canvases.
 
 With `AS <newname>` the shape gets that name outright: no suffix and no link back to the old name. If `<newname>` is already taken on the target canvas, the command fails instead of adding a suffix. `AS` works with or without `COPY` (a move plus rename in one step).
+
+---
+
+## Layers on MAIN
+
+MAIN holds an ordered stack of layers. Layers draw bottom to top; inside a layer, shapes draw by ZORDER. One layer is **active**: new shapes go there and plain names are looked up there. At startup there is one layer, `base`.
+
+Typical use with PaintScan overlays:
+
+```
+LAYER COPY base gray          # a copy of the wire diagram...
+LAYER STYLE gray GRAY 200     # ...drawn as one flat gray area
+LAYER ORDER gray BOTTOM
+LAYER LOCK base               # protect the original wire set
+LAYER NEW paint               # PaintScan shapes go here, on top
+IMPORT sa227/E
+LAYER HIDE base               # look at gray + paint only
+```
+
+### Commands
+
+```
+LAYER [LIST]                                  # layers top first; > marks the active one
+LAYER NEW <name> [ABOVE|BELOW <layer>]        # empty layer (default: just above the active one); becomes active
+LAYER COPY <src> <new>                        # full copy, placed above <src>; becomes active
+LAYER USE <name>                              # make a layer active
+LAYER SHOW|HIDE <name>
+LAYER LOCK|UNLOCK <name>
+LAYER ORDER <name> TOP|BOTTOM|UP|DOWN|ABOVE <layer>|BELOW <layer>
+LAYER STYLE <name> ASIS|WIRE|GRAY [value]
+LAYER RENAME <old> <new>
+LAYER DELETE <name> [CONFIRM]                 # CONFIRM needed if it has shapes
+LAYER MOVE <shape> <layer>                    # a group moves with its members
+LAYER RESET                                   # back to one empty 'base'
+```
+
+Layer names use letters, digits, `_` and `-`.
+
+### Names: `layer:name`
+
+Each layer has its own names, so `gray:a` and `base:a` are different shapes. That is why a copied layer keeps the original names, and a PaintScan shape `E` never clashes with an `e` or `E` elsewhere.
+
+Any command that takes a shape name accepts `layer:name`. The whole command runs in that layer, and the active layer is unchanged afterwards:
+
+```
+MOVE gray:g 10,0              # active layer stays where it was
+COLOR paint:E red
+POLY base:n 10,10 50,10 50,50 # create in another layer
+WORKWITH gray:g               # the exception: this one switches to 'gray'
+```
+
+One command can only use shapes from one layer (`GROUP h gray:a paint:E` is refused). Otherwise `:` can't be used in names. On WIP, `layer:name` is refused, except for `UNPROMOTE [COPY] paint:E` and `PROMOTE w AS paint:w`.
+
+### Styles
+
+A style changes how a layer is drawn. It never changes the shapes, so going back to `ASIS` restores their own colors.
+
+| Style | Draws |
+|-------|-------|
+| `ASIS` | the shapes' own colors, fills and widths (default) |
+| `WIRE` | outlines only, no fill |
+| `GRAY [value]` | every shape filled with one gray, then a faint outline of each polygon on top, so you can still see the members of a composite. `value` is 0–255 or a color; default `#dddddd` |
+
+### Hidden and locked layers
+
+- **Hidden:** not drawn, not in `SAVE` output, and the mouse ignores it.
+- **Locked:** still drawn and saved, but protected. Commands that would change its shapes are refused, e.g. `MOVE: layer 'base' is locked (LAYER UNLOCK base to change it)`. That covers moving, styling, grouping, deleting, renaming, FUSE, HOLLOW, new shapes and `PROMOTE` into it. `LIST`, `INFO`, `STORE`, `SAVE`, `UNPROMOTE COPY`, `LAYER COPY` from it, and `SHOW`/`HIDE`/`ORDER`/`STYLE` still work. The mouse clicks through a locked layer to the layers below. A locked layer can't be deleted, moved into or out of, or removed by `LAYER RESET`.
+
+### With other commands
+
+- `CLEAR MAIN ALL` empties every unlocked layer and keeps the layers themselves. Locked layers keep their shapes.
+- `BATCH` onto MAIN works in the active layer: that layer is cleared between images, and each PNG shows only that layer. It is refused if the active layer is locked.
+- `PROMOTE`, `LOAD`, `PROC`, `IMPORT` and other commands that make shapes put them in the active layer.
+- `LIST MAIN` and `INFO` name the active layer once there is more than one.
+- `SAVE_PROJECT` stores the layers. A project saved before layers existed loads into `base`.
+- `UNDO` covers layer commands too, including `LAYER USE`.
 
 ---
 
@@ -371,7 +451,7 @@ SAVE writes whichever canvas is active, WIP or MAIN (`SWITCH` first to choose). 
 
 ## Project Save/Load
 
-Saves the full session state: both canvases, stash.
+Saves the full session state: both canvases (with MAIN's layers), stash.
 
 ```
 SAVE_PROJECT <filename>      # saves to projects/ directory (.shapestudio extension auto-added)
@@ -934,7 +1014,7 @@ BATCH <count> <scriptfile> <executable> <output_prefix> [WIP|MAIN] [STORE] [ON <
 - `scriptfile` — JSON file in `scripts/`
 - `executable` — which executable to run (or comma-separated list, or `--ALL`)
 - `output_prefix` — path prefix for output files (relative to `output/`)
-- `WIP|MAIN` — which canvas to save (default: MAIN)
+- `WIP|MAIN` — which canvas to save (default: MAIN). On MAIN, BATCH works in the active layer and the PNGs show only that layer
 - `STORE` — optional flag: also save shape JSON to `shapes/` alongside each PNG
 - `ON <shape>` — optional: work on one existing shape instead of making new ones (see below)
 
@@ -1177,6 +1257,18 @@ SWITCH WIP|MAIN
 CLEAR [WIP|MAIN|STASH] ALL
 PROMOTE      [COPY] <name> [AS <new>]   # WIP → MAIN
 UNPROMOTE    [COPY] <name> [AS <new>]   # MAIN → WIP
+
+# MAIN layers (any shape name may be layer:name)
+LAYER [LIST]
+LAYER NEW <name> [ABOVE|BELOW <layer>]
+LAYER COPY <src> <new>
+LAYER USE|SHOW|HIDE|LOCK|UNLOCK <name>
+LAYER ORDER <name> TOP|BOTTOM|UP|DOWN|ABOVE <layer>|BELOW <layer>
+LAYER STYLE <name> ASIS|WIRE|GRAY [value]
+LAYER RENAME <old> <new>
+LAYER DELETE <name> [CONFIRM]
+LAYER MOVE <shape> <layer>
+LAYER RESET
 
 # Stash (in-memory)
 STASH   <name>

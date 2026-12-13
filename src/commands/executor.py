@@ -10,6 +10,7 @@ import copy
 import random
 from pathlib import Path
 from datetime import datetime
+from src.core.layers import LayerStack, Layer, check_layer_name, parse_gray
 from src.core.shape import Line, Polygon, ShapeGroup
 from src.commands.parser import CommandParser
 from src.core.procedural import ProceduralGenerators
@@ -34,9 +35,11 @@ class CommandExecutor:
         self.template_executor = TemplateExecutor(self.template_library, self)
         self.enhancement_registry = EnhancementRegistry()
         
-        # Separate shape registries for each canvas
+        # Separate shape registries for each canvas. MAIN's registry is
+        # split into layers; main_shapes is the active layer's registry.
         self.wip_shapes = {}
-        self.main_shapes = {}
+        self.main_layers = LayerStack()
+        self.main_canvas.layer_provider = lambda: self.main_layers
         
         # Global stash for temporary storage
         self.stash = {}
@@ -70,6 +73,11 @@ class CommandExecutor:
         os.makedirs(self.interface_dir, exist_ok=True)
         
         
+    @property
+    def main_shapes(self):
+        """Registry of MAIN's active layer"""
+        return self.main_layers.active_layer.shapes
+
     def get_active_shapes(self):
         """Get the shapes dictionary for the active canvas"""
         if self.active_canvas_name == 'WIP':
@@ -116,7 +124,7 @@ class CommandExecutor:
             'INFO': self._execute_info,
             'SAVE': self._execute_save,
             'RUN': self._execute_run,
-            'BATCH': self._execute_batch,
+            'BATCH': self._execute_batch_layered,
             'PROC': self._execute_proc,
             'LIST_PRESET': self._execute_list_preset,
             'INFO_PROC': self._execute_info_proc,
@@ -147,6 +155,7 @@ class CommandExecutor:
             'HOLLOW': self._execute_hollow,
             'UNHOLLOW': self._execute_unhollow,
             'FUSE': self._execute_fuse,
+            'LAYER': self._execute_layer,
             'RIGID': self._execute_rigid,
             'LOG': self._execute_log,
             'NOTE': self._execute_note,
@@ -158,11 +167,321 @@ class CommandExecutor:
             # not straight from the user
             self._exec_depth += 1
             try:
-                return handlers[command](cmd_dict, command_text)
+                return self._run_handler(handlers[command], cmd_dict, command_text)
             finally:
                 self._exec_depth -= 1
         else:
             raise ValueError(f"Unknown command: {command}")
+
+    # ------------------------------------------------------------------
+    # Layers: layer:name references and locked layers
+    # ------------------------------------------------------------------
+
+    # Parsed-command keys that hold shape names (where layer:name is allowed)
+    _SHAPE_KEYS = ('name', 'members', 'group', 'old_name', 'new_name',
+                   'as_name', 'shape', 'base_name')
+    _SHAPE_KEYS_BY_COMMAND = {
+        'PROMOTE': ('new_name',),       # name is a WIP shape
+        'UNPROMOTE': ('name',),         # new_name is a WIP name
+        'LOAD': ('as_name',),           # name is a stored shape path
+        'REGEN': ('as_name',),
+    }
+    # Commands whose arguments are not shape names
+    _NO_SHAPE_NAMES = {
+        'LAYER', 'HELP', 'CONFIG', 'LOG', 'NOTE', 'RUN', 'BATCH', 'SAVE',
+        'SAVE_PROJECT', 'LOAD_PROJECT', 'LIST', 'VIEWPORT', 'GRID', 'TICKS',
+        'MARKERS', 'SWITCH', 'EXIT', 'VALIDATE', 'LIST_PRESET', 'INFO_PROC',
+        'REPLAY', 'HIGH', 'IMPORT', 'CLEAR', 'RESET_ZORDER', 'COMPOSE',
+    }
+    # Commands that may run while MAIN's active layer is locked: they don't
+    # change its shapes, or they check the lock themselves
+    _LOCK_SAFE = {
+        'LAYER', 'HELP', 'CONFIG', 'LOG', 'NOTE', 'RUN', 'SAVE', 'SAVE_PROJECT',
+        'LOAD_PROJECT', 'LIST', 'VIEWPORT', 'GRID', 'TICKS', 'MARKERS', 'SWITCH',
+        'EXIT', 'VALIDATE', 'LIST_PRESET', 'INFO_PROC', 'INFO', 'STORE',
+        'WORKWITH', 'ANIMATE', 'CLEAR', 'BATCH', 'PROMOTE', 'UNPROMOTE',
+    }
+
+    def _run_handler(self, handler, cmd_dict, command_text):
+        """Run a command handler with MAIN's layers taken into account.
+
+        A layer:name argument runs the whole command in that layer (the
+        active layer is switched for the command and switched back after;
+        WORKWITH keeps the switch). On MAIN, a command that would change a
+        locked layer's shapes is refused.
+        """
+        command = cmd_dict['command']
+        layer = self._qualify_names(cmd_dict)
+        stack = self.main_layers
+        saved = stack.active
+        if layer is not None:
+            stack.active = layer
+        try:
+            if (self.active_canvas_name == 'MAIN' and command not in self._LOCK_SAFE
+                    and stack.active_layer.locked):
+                raise ValueError(self._locked_msg(command, stack.active))
+            return handler(cmd_dict, command_text)
+        finally:
+            if layer is not None and command != 'WORKWITH' and stack.find(saved):
+                stack.active = saved
+
+    @staticmethod
+    def _locked_msg(command, layer_name):
+        return (f"{command}: layer '{layer_name}' is locked "
+                f"(LAYER UNLOCK {layer_name} to change it)")
+
+    def _split_layer_name(self, value):
+        """'layer:name' -> ('layer', 'name'); a name without ':' -> (None, name).
+        ':' is reserved for this, so anything else with ':' is an error."""
+        if ':' not in value:
+            return None, value
+        prefix, _, bare = value.partition(':')
+        if not bare or ':' in bare or self.main_layers.find(prefix) is None:
+            raise ValueError(
+                f"'{value}': ':' is only allowed as <layer>:<name>, with an existing "
+                f"MAIN layer (layers: {', '.join(self.main_layers.names())})"
+            )
+        return prefix, bare
+
+    def _qualify_names(self, cmd_dict):
+        """Strip layer: prefixes from a command's shape names (in place).
+        Returns the one layer they named, or None."""
+        command = cmd_dict['command']
+        if command in self._NO_SHAPE_NAMES:
+            return None
+        found = set()
+
+        def strip(value):
+            if not isinstance(value, str):
+                return value
+            layer, bare = self._split_layer_name(value)
+            if layer is not None:
+                found.add(layer)
+            return bare
+
+        for key in self._SHAPE_KEYS_BY_COMMAND.get(command, self._SHAPE_KEYS):
+            if key not in cmd_dict:
+                continue
+            value = cmd_dict[key]
+            if isinstance(value, list):
+                cmd_dict[key] = [strip(v) for v in value]
+            else:
+                cmd_dict[key] = strip(value)
+
+        if not found:
+            return None
+        if len(found) > 1:
+            raise ValueError(
+                f"{command}: one command can only use shapes from one layer "
+                f"(got {', '.join(sorted(found))})"
+            )
+        if self.active_canvas_name != 'MAIN' and command not in ('PROMOTE', 'UNPROMOTE'):
+            raise ValueError(f"{command}: layer:name refers to a MAIN layer - SWITCH MAIN first")
+        return found.pop()
+
+    def _execute_batch_layered(self, cmd_dict, command_text):
+        """BATCH onto MAIN works in the active layer only: each image shows
+        just that layer, and a locked active layer is refused."""
+        if cmd_dict.get('target_canvas') != 'MAIN':
+            return self._execute_batch(cmd_dict, command_text)
+        layer = self.main_layers.active_layer
+        if layer.locked:
+            raise ValueError(self._locked_msg('BATCH', layer.name))
+        self.main_canvas.solo_layer = layer.name
+        try:
+            return self._execute_batch(cmd_dict, command_text)
+        finally:
+            self.main_canvas.solo_layer = None
+            self.main_canvas.sync_shapes(None)
+
+    # ------------------------------------------------------------------
+    # LAYER
+    # ------------------------------------------------------------------
+
+    def _execute_layer(self, cmd_dict, command_text):
+        """Execute LAYER command - manage MAIN canvas layers"""
+        stack = self.main_layers
+        action = cmd_dict['action']
+
+        if action == 'LIST':
+            return self._layer_list()
+
+        before_active = stack.active
+        result = getattr(self, f'_layer_{action.lower()}')(stack, cmd_dict)
+
+        # A different active layer means WORKWITH's shape name no longer
+        # points where it did
+        if stack.active != before_active or (
+                self.workwith and self.active_canvas_name == 'MAIN'
+                and self.workwith not in self.main_shapes):
+            if self.active_canvas_name == 'MAIN':
+                self.workwith = None
+        self.main_canvas.sync_shapes(None)
+        return result
+
+    def _layer_list(self):
+        stack = self.main_layers
+        width = max(len(n) for n in stack.names())
+        lines = ["MAIN layers (top first, > = active):"]
+        for layer in reversed(stack.layers):
+            mark = '>' if layer.name == stack.active else ' '
+            count = sum(1 for s in layer.shapes.values()
+                        if not s.attrs['relationships']['group'])
+            lines.append(f"  {mark} {layer.name:<{width}}  {count:>3} shape(s)  "
+                         f"[{layer.flags()}]")
+        return "\n".join(lines)
+
+    def _layer_new(self, stack, cmd_dict):
+        name = cmd_dict['name']
+        if cmd_dict['where'] is None:
+            pos = stack.index(stack.active) + 1
+        else:
+            ref = stack.index(cmd_dict['ref'])
+            pos = ref + 1 if cmd_dict['where'] == 'ABOVE' else ref
+        stack.add(Layer(name), pos)
+        stack.active = name
+        return f"Layer '{name}' created and active"
+
+    def _layer_copy(self, stack, cmd_dict):
+        src = stack.get(cmd_dict['name'])
+        new = Layer(cmd_dict['new_name'])
+        # One deepcopy of the whole registry keeps group/member links intact
+        new.shapes = copy.deepcopy(src.shapes)
+        for shape in new.shapes.values():
+            shape.add_history('LAYER', f"LAYER COPY {src.name} {new.name}")
+        new.style, new.gray = src.style, src.gray
+        stack.add(new, stack.index(src.name) + 1)
+        stack.active = new.name
+        return (f"Layer '{src.name}' copied to '{new.name}' "
+                f"({len(new.shapes)} shapes); '{new.name}' is active")
+
+    def _layer_use(self, stack, cmd_dict):
+        layer = stack.get(cmd_dict['name'])
+        stack.active = layer.name
+        notes = [n for n, on in (('hidden', not layer.visible),
+                                 ('locked', layer.locked)) if on]
+        return f"Active layer: {layer.name}" + (f" ({', '.join(notes)})" if notes else "")
+
+    def _layer_show(self, stack, cmd_dict):
+        stack.get(cmd_dict['name']).visible = True
+        return f"Layer '{cmd_dict['name']}' shown"
+
+    def _layer_hide(self, stack, cmd_dict):
+        stack.get(cmd_dict['name']).visible = False
+        return f"Layer '{cmd_dict['name']}' hidden"
+
+    def _layer_lock(self, stack, cmd_dict):
+        stack.get(cmd_dict['name']).locked = True
+        return f"Layer '{cmd_dict['name']}' locked"
+
+    def _layer_unlock(self, stack, cmd_dict):
+        stack.get(cmd_dict['name']).locked = False
+        return f"Layer '{cmd_dict['name']}' unlocked"
+
+    def _layer_order(self, stack, cmd_dict):
+        layer = stack.get(cmd_dict['name'])
+        where, ref = cmd_dict['where'], cmd_dict['ref']
+        if ref is not None:
+            stack.get(ref)
+            if ref == layer.name:
+                raise ValueError(f"LAYER ORDER: can't place '{ref}' relative to itself")
+        old = stack.index(layer.name)
+        stack.layers.remove(layer)
+        if where == 'TOP':
+            pos = len(stack.layers)
+        elif where == 'BOTTOM':
+            pos = 0
+        elif where == 'UP':
+            pos = min(old + 1, len(stack.layers))
+        elif where == 'DOWN':
+            pos = max(old - 1, 0)
+        elif where == 'ABOVE':
+            pos = stack.index(ref) + 1
+        else:
+            pos = stack.index(ref)
+        stack.layers.insert(pos, layer)
+        order = ' < '.join(stack.names())
+        return f"Layer '{layer.name}' moved {where.lower()}{' ' + ref if ref else ''} (bottom to top: {order})"
+
+    def _layer_style(self, stack, cmd_dict):
+        layer = stack.get(cmd_dict['name'])
+        layer.style = cmd_dict['style']
+        if layer.style == 'GRAY':
+            layer.gray = parse_gray(cmd_dict['value'])
+        return f"Layer '{layer.name}' style: {layer.flags().split(',')[0]}"
+
+    def _layer_rename(self, stack, cmd_dict):
+        layer = stack.get(cmd_dict['name'])
+        new = cmd_dict['new_name']
+        check_layer_name(new)
+        if stack.find(new):
+            raise ValueError(f"Layer '{new}' already exists")
+        if stack.active == layer.name:
+            stack.active = new
+        layer.name = new
+        return f"Layer '{cmd_dict['name']}' renamed to '{new}'"
+
+    def _layer_delete(self, stack, cmd_dict):
+        layer = stack.get(cmd_dict['name'])
+        if len(stack.layers) == 1:
+            raise ValueError("LAYER DELETE: can't delete the only layer")
+        if layer.locked:
+            raise ValueError(self._locked_msg('LAYER DELETE', layer.name))
+        if layer.shapes and not cmd_dict['confirm']:
+            raise ValueError(
+                f"Layer '{layer.name}' has {len(layer.shapes)} shape(s): "
+                f"use LAYER DELETE {layer.name} CONFIRM"
+            )
+        idx = stack.index(layer.name)
+        stack.layers.remove(layer)
+        if stack.active == layer.name:
+            stack.active = stack.layers[max(idx - 1, 0)].name
+        return f"Layer '{layer.name}' deleted; active layer: {stack.active}"
+
+    def _layer_move(self, stack, cmd_dict):
+        src_name, bare = self._split_layer_name(cmd_dict['shape'])
+        src = stack.get(src_name) if src_name else stack.active_layer
+        dst = stack.get(cmd_dict['layer'])
+        if src is dst:
+            raise ValueError(f"'{bare}' is already in layer '{dst.name}'")
+        for layer in (src, dst):
+            if layer.locked:
+                raise ValueError(self._locked_msg('LAYER MOVE', layer.name))
+        if bare not in src.shapes:
+            raise ValueError(f"Shape '{bare}' not found in layer '{src.name}'")
+        shape = src.shapes[bare]
+        parent = shape.attrs['relationships']['group']
+        if parent:
+            raise ValueError(f"'{bare}' is a member of group '{parent}': move the group")
+        # A group moves with its registered members
+        moving = set()
+        pending = [shape]
+        while pending:
+            s = pending.pop()
+            moving.add(id(s))
+            if isinstance(s, ShapeGroup):
+                pending.extend(s.get_members())
+        keys = [k for k, v in src.shapes.items() if id(v) in moving]
+        clash = [k for k in keys if k in dst.shapes]
+        if clash:
+            raise ValueError(
+                f"LAYER MOVE: layer '{dst.name}' already has {', '.join(clash)}"
+            )
+        for k in keys:
+            dst.shapes[k] = src.shapes.pop(k)
+        if src is stack.active_layer and self.workwith in keys:
+            self.workwith = None
+        extra = f" (with {len(keys) - 1} member(s))" if len(keys) > 1 else ""
+        return f"Moved '{bare}'{extra} from layer '{src.name}' to '{dst.name}'"
+
+    def _layer_reset(self, stack, cmd_dict):
+        locked = [l.name for l in stack.layers if l.locked]
+        if locked:
+            raise ValueError(f"LAYER RESET: unlock {', '.join(locked)} first")
+        stack.reset()
+        if self.active_canvas_name == 'MAIN':
+            self.workwith = None
+        return "MAIN layers reset: one empty layer 'base'"
 
     def _typed_by_user(self):
         """True for a command the user typed (or a panel button ran) -
@@ -785,6 +1104,10 @@ class CommandExecutor:
         if shape_name not in src_shapes:
             raise ValueError(f"Shape '{shape_name}' not found on {src_name} canvas")
 
+        main_layer = self.main_layers.active_layer
+        if main_layer.locked and (dst_name == 'MAIN' or mode == 'move'):
+            raise ValueError(self._locked_msg(command, main_layer.name))
+
         if new_name is not None and new_name in dst_shapes:
             raise ValueError(
                 f"{command}: '{new_name}' already exists on {dst_name} canvas"
@@ -908,12 +1231,28 @@ class CommandExecutor:
         reset = self._typed_by_user()
         canvas = self.wip_canvas if target == 'WIP' else self.main_canvas
         canvas.clear()
-        (self.wip_shapes if target == 'WIP' else self.main_shapes).clear()
+        kept = ''
+        if target == 'WIP':
+            self.wip_shapes.clear()
+        else:
+            # Every layer is emptied except locked ones; the layers stay
+            locked = []
+            for layer in self.main_layers.layers:
+                if layer.locked:
+                    if layer.shapes:
+                        locked.append(layer.name)
+                else:
+                    layer.shapes.clear()
+            if self.workwith and self.workwith not in self.main_shapes:
+                self.workwith = None
+            canvas.sync_shapes(None)
+            if locked:
+                kept = f"; locked layer(s) kept: {', '.join(locked)}"
         if reset:
             canvas.reset_overlays()
-            return f"{target} canvas cleared (viewport, ticks and markers removed, default grid)"
+            return f"{target} canvas cleared (viewport, ticks and markers removed, default grid){kept}"
         canvas.redraw()
-        return f"{target} canvas cleared"
+        return f"{target} canvas cleared{kept}"
         
     def _execute_info(self, cmd_dict, command_text):
         """Execute INFO command - show detailed shape information"""
@@ -929,6 +1268,8 @@ class CommandExecutor:
         elif shape_name in self.main_shapes:
             shape = self.main_shapes[shape_name]
             location = 'MAIN'
+            if len(self.main_layers.layers) > 1:
+                location = f"MAIN (layer {self.main_layers.active})"
         elif shape_name in self.stash:
             shape = self.stash[shape_name]
             location = 'STASH'
@@ -1349,8 +1690,21 @@ class CommandExecutor:
             'created': datetime.now().isoformat(),
             'wip_shapes': {name: self._serialize_shape(shape) 
                           for name, shape in self.wip_shapes.items()},
-            'main_shapes': {name: self._serialize_shape(shape) 
-                           for name, shape in self.main_shapes.items()},
+            'main_layers': {
+                'active': self.main_layers.active,
+                'layers': [
+                    {
+                        'name': layer.name,
+                        'visible': layer.visible,
+                        'locked': layer.locked,
+                        'style': layer.style,
+                        'gray': layer.gray,
+                        'shapes': {name: self._serialize_shape(shape)
+                                   for name, shape in layer.shapes.items()},
+                    }
+                    for layer in self.main_layers.layers
+                ],
+            },
             'stash': {name: self._serialize_shape(shape) 
                      for name, shape in self.stash.items()},
             'canvas_settings': {
@@ -1388,7 +1742,7 @@ class CommandExecutor:
         
         # Clear current state
         self.wip_shapes.clear()
-        self.main_shapes.clear()
+        self.main_layers.reset()
         self.stash.clear()
         self.wip_canvas.clear()
         self.main_canvas.clear()
@@ -1400,12 +1754,33 @@ class CommandExecutor:
         for shape in self.wip_shapes.values():
             self.wip_canvas.add_shape(shape)
         
-        # Restore MAIN shapes
-        for name, shape_data in project_data['main_shapes'].items():
-            self.main_shapes[name] = self._deserialize_shape(shape_data)
-        self._relink_group_members(self.main_shapes)
-        for shape in self.main_shapes.values():
+        # Restore MAIN layers (a project saved before layers: all in 'base')
+        saved_layers = project_data.get('main_layers')
+        if saved_layers:
+            layers = []
+            for data in saved_layers['layers']:
+                layer = Layer(data['name'])
+                layer.visible = data.get('visible', True)
+                layer.locked = data.get('locked', False)
+                layer.style = data.get('style', 'ASIS')
+                layer.gray = data.get('gray', layer.gray)
+                for name, shape_data in data.get('shapes', {}).items():
+                    layer.shapes[name] = self._deserialize_shape(shape_data)
+                self._relink_group_members(layer.shapes)
+                layers.append(layer)
+            if layers:
+                self.main_layers.layers = layers
+                active = saved_layers.get('active')
+                self.main_layers.active = (active if self.main_layers.find(active)
+                                           else layers[-1].name)
+        else:
+            base = self.main_layers.active_layer
+            for name, shape_data in project_data.get('main_shapes', {}).items():
+                base.shapes[name] = self._deserialize_shape(shape_data)
+            self._relink_group_members(base.shapes)
+        for shape in self.main_layers.all_shapes():
             self.main_canvas.add_shape(shape)
+        self.main_canvas.sync_shapes(None)
         
         # Restore stash
         for name, shape_data in project_data['stash'].items():
@@ -1445,10 +1820,12 @@ class CommandExecutor:
         self.main_canvas.redraw()
         
         wip_count = len(self.wip_shapes)
-        main_count = len(self.main_shapes)
+        main_count = len(self.main_layers.all_shapes())
+        layer_count = len(self.main_layers.layers)
+        layers = f" in {layer_count} layers" if layer_count > 1 else ""
         stash_count = len(self.stash)
         
-        return f"Loaded project from {filepath} (WIP: {wip_count}, MAIN: {main_count}, Stash: {stash_count})"
+        return f"Loaded project from {filepath} (WIP: {wip_count}, MAIN: {main_count}{layers}, Stash: {stash_count})"
     
     def _execute_run(self, cmd_dict, command_text):
         """Execute RUN command - routes to text or JSON handlers"""
@@ -2537,8 +2914,11 @@ class CommandExecutor:
         else:
             raise ValueError(f"Unknown LIST target: {target}")
         
+        where = target
+        if target == 'MAIN' and len(self.main_layers.layers) > 1:
+            where = f"MAIN layer '{self.main_layers.active}'"
         if not shapes:
-            return f"No shapes in {target}"
+            return f"No shapes in {where}"
         
         shapes_info = []
         for name, shape in shapes.items():
@@ -2554,6 +2934,8 @@ class CommandExecutor:
                 else:
                     shapes_info.append(f"{name} ({shape_type})")
         
+        if target == 'MAIN' and where != 'MAIN':
+            return f"{where} shapes:\n  " + "\n  ".join(shapes_info)
         if target in ['WIP', 'MAIN']:
             return f"{target} canvas shapes:\n  " + "\n  ".join(shapes_info)
         else:
@@ -3047,7 +3429,7 @@ class CommandExecutor:
             'INFO': self._execute_info,
             'SAVE': self._execute_save,
             'RUN': self._execute_run,
-            'BATCH': self._execute_batch,
+            'BATCH': self._execute_batch_layered,
             'PROC': self._execute_proc,
             'LIST_PRESET': self._execute_list_preset,
             'INFO_PROC': self._execute_info_proc,
@@ -3076,12 +3458,13 @@ class CommandExecutor:
             'HOLLOW': self._execute_hollow,
             'UNHOLLOW': self._execute_unhollow,
             'FUSE': self._execute_fuse,
+            'LAYER': self._execute_layer,
             'RIGID': self._execute_rigid,
             'HELP': self._execute_help,
         }
 
         if command in handlers:
-            return handlers[command](cmd_dict, command_text)
+            return self._run_handler(handlers[command], cmd_dict, command_text)
         else:
             raise ValueError(f"Unknown command: {command}")
 

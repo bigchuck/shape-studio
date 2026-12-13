@@ -65,6 +65,7 @@ class CanvasManipulator:
         self.selection = []                     # top-level storage names
         self.group_cache = {}                   # selected group -> member names
         self.canvas_name = self.executor.active_canvas_name
+        self.layer_name = self.executor.main_layers.active
         self.deform_mode = False
         self.drag = None
         self.nudge = None                       # {'dx', 'dy', 'after'}
@@ -120,6 +121,14 @@ class CanvasManipulator:
         """Bring the selection in line with the registry after any command."""
         if self.executor.active_canvas_name != self.canvas_name:
             self.canvas_name = self.executor.active_canvas_name
+            self.selection, self.group_cache = [], {}
+        # A different MAIN layer, or one that can't be edited by mouse
+        # (hidden or locked), drops the selection
+        if self.executor.main_layers.active != self.layer_name:
+            self.layer_name = self.executor.main_layers.active
+            if self.canvas_name == 'MAIN':
+                self.selection, self.group_cache = [], {}
+        if not self._active_pickable():
             self.selection, self.group_cache = [], {}
         shapes = self.shapes
         valid = []
@@ -360,9 +369,46 @@ class CanvasManipulator:
     # Mouse
     # ------------------------------------------------------------------
 
+    def _active_pickable(self):
+        """False when the active layer is MAIN's and hidden or locked."""
+        if self.executor.active_canvas_name != 'MAIN':
+            return True
+        layer = self.executor.main_layers.active_layer
+        return layer.visible and not layer.locked
+
     def _pick(self, event, open_group=None):
+        """Shapes under the pointer in the active layer, topmost first."""
+        if not self._active_pickable():
+            return []
         return geo.pick(self.shapes, self._to_canvas(event), HIT_PX / self._zoom(),
                         open_group=open_group)
+
+    def _pick_all(self, event):
+        """(layer, name) under the pointer, topmost first. On MAIN this
+        looks through every visible, unlocked layer (layer None on WIP)."""
+        if self.executor.active_canvas_name != 'MAIN':
+            return [(None, n) for n in self._pick(event)]
+        pt, tol = self._to_canvas(event), HIT_PX / self._zoom()
+        hits = []
+        for layer in reversed(self.executor.main_layers.layers):
+            if layer.visible and not layer.locked:
+                hits += [(layer.name, n) for n in geo.pick(layer.shapes, pt, tol)]
+        return hits
+
+    def _layer_key(self):
+        """The active layer's name as _pick_all reports it (None on WIP)."""
+        if self.executor.active_canvas_name != 'MAIN':
+            return None
+        return self.executor.main_layers.active
+
+    def _enter_layer(self, layer):
+        """Make a MAIN layer active (as a LAYER USE command) before a
+        gesture works on one of its shapes."""
+        if layer is None or layer == self.executor.main_layers.active:
+            return
+        self.selection, self.group_cache = [], {}
+        self.ui.run_generated([f"LAYER USE {layer}"])
+        self.layer_name = self.executor.main_layers.active
 
     def _on_press(self, event, shift=False, alt=False):
         self.widget.focus_set()
@@ -379,11 +425,14 @@ class CanvasManipulator:
                 return
 
         if alt:
-            hits = self._pick(event)
+            hits = self._pick_all(event)
             if hits:
-                current = self.selection[0] if len(self.selection) == 1 else None
+                current = ((self._layer_key(), self.selection[0])
+                           if len(self.selection) == 1 else None)
                 idx = (hits.index(current) + 1) % len(hits) if current in hits else 0
-                self.select([hits[idx]])
+                layer, name = hits[idx]
+                self._enter_layer(layer)
+                self.select([name])
                 self.drag = dict(start, kind='move')
             return
 
@@ -397,12 +446,13 @@ class CanvasManipulator:
                 self.drag = dict(start, kind='band', add=True)
             return
 
-        hits = self._pick(event)
+        hits = self._pick_all(event)
         if not hits:
             self.select([])
             self.drag = dict(start, kind='band', add=False)
             return
-        top = hits[0]
+        layer, top = hits[0]
+        self._enter_layer(layer)
         if top not in self.selection:
             self.select([top])
         self.drag = dict(start, kind='move', clicked=top)
@@ -505,7 +555,8 @@ class CanvasManipulator:
                 self.select([d['clicked']])
             return
         if d['kind'] == 'band':
-            found = geo.names_in_rect(self.shapes, d.get('rect', (0, 0, 0, 0)))
+            found = (geo.names_in_rect(self.shapes, d.get('rect', (0, 0, 0, 0)))
+                     if self._active_pickable() else [])
             names = list(self.selection) if d['add'] else []
             names += [n for n in found if n not in names]
             self.select(names)
@@ -525,9 +576,10 @@ class CanvasManipulator:
         if handle:
             cursor = _CURSORS.get(handle[0], '')
         else:
-            hits = self._pick(event)
-            cursor = 'fleur' if hits and hits[0] in self.selection else (
-                'hand2' if hits else '')
+            hits = self._pick_all(event)
+            on_selected = bool(hits) and hits[0][0] == self._layer_key() \
+                and hits[0][1] in self.selection
+            cursor = 'fleur' if on_selected else ('hand2' if hits else '')
         if self.widget.cget('cursor') != cursor:
             self.widget.config(cursor=cursor)
 
@@ -542,7 +594,7 @@ class CanvasManipulator:
 
         if ctrl:
             if key in ('a', 'A'):
-                shapes = self.shapes
+                shapes = self.shapes if self._active_pickable() else {}
                 self.select([n for n in shapes if geo.top_level_name(shapes, n) == n])
                 return 'break'
             return None                          # Ctrl+Z / Ctrl+Y handled by the UI

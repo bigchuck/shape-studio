@@ -16,6 +16,8 @@ venv\Scripts\python test_manipulation.py        # main test suite (Tk UI driven 
 venv\Scripts\python test_unhollow.py            # HOLLOW/UNHOLLOW (slow: hollows many random shapes)
 venv\Scripts\python test_batch_on.py            # BATCH ... ON (temp script; writes then removes output/_test_batch_on)
 venv\Scripts\python test_fuse.py                # FUSE (union geometry, holes, HOLLOW on fused shapes)
+venv\Scripts\python test_layers.py              # MAIN layers: LAYER commands, layer:name, locks, drawing, project, undo, mouse
+venv\Scripts\python test_promote.py             # PROMOTE/UNPROMOTE ... AS
 venv\Scripts\python test_config.py              # config tests; set PYTHONIOENCODING=utf-8 or it crashes printing box chars
 venv\Scripts\python tools/runlog.py list|show|diff|varying|report   # analyse BATCH run logs (output/<dir>/runs.jsonl)
 ```
@@ -33,7 +35,7 @@ Gotcha: `parser.py` defines `_parse_list` twice. The later definition is the one
 
 **Adding or changing a command is only done when** you have updated parser, executor, `help_data.py` and `shape_studio_primer.md` (the user-facing manual; `shape_studio_primer.pdf` is generated from it and git-ignored).
 
-**State**: `CommandExecutor` owns two `Canvas` objects (WIP = scratch, MAIN = final) and a separate shape registry dict for each (`wip_shapes`/`main_shapes`, reached via `get_active_shapes()`), plus a global `stash`. The registries and the `Canvas` shape lists are kept in step with `_sync_active_canvas()`. `_exec_depth`/`_typed_by_user()` tell commands the user typed apart from ones run by RUN/BATCH/templates/REPLAY. Some behaviour, such as viewport resets, applies only to typed commands.
+**State**: `CommandExecutor` owns two `Canvas` objects (WIP = scratch, MAIN = final) and a separate shape registry dict for each (`wip_shapes`/`main_shapes`, reached via `get_active_shapes()`), plus a global `stash`. MAIN is split into layers (`src/core/layers.py`, `executor.main_layers`): `main_shapes` is a property returning the active layer's dict, and the MAIN canvas draws every layer through its `layer_provider`. Every handler runs through `_run_handler`, which resolves `layer:name` arguments and refuses changes to a locked layer. The registries and the `Canvas` shape lists are kept in step with `_sync_active_canvas()`. `_exec_depth`/`_typed_by_user()` tell commands the user typed apart from ones run by RUN/BATCH/templates/REPLAY. Some behaviour, such as viewport resets, applies only to typed commands.
 
 **Shapes** (`src/core/shape.py`): `Line`, `Polygon`, `ShapeGroup` (nested groups). Each shape keeps a command history (`add_history`). `src/core/canvas.py` renders with PIL: grid, viewport, ticks, markers, z-order.
 

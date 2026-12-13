@@ -72,6 +72,7 @@ class CommandParser:
             'IMPORT': self._parse_import,
             'HOLLOW': self._parse_hollow,
             'FUSE': self._parse_fuse,
+            'LAYER': self._parse_layer,
             'UNHOLLOW': self._parse_unhollow,
             'RIGID': self._parse_rigid,
             'LOG': self._parse_log,
@@ -587,6 +588,100 @@ class CommandParser:
             'mode': mode,
             'new_name': new_name,
         }
+
+    def _parse_layer(self, parts):
+        """Parse LAYER command (MAIN canvas layers):
+
+            LAYER [LIST]
+            LAYER NEW <name> [ABOVE|BELOW <layer>]
+            LAYER COPY <src> <new>
+            LAYER USE <name>
+            LAYER SHOW|HIDE|LOCK|UNLOCK <name>
+            LAYER ORDER <name> TOP|BOTTOM|UP|DOWN|ABOVE <layer>|BELOW <layer>
+            LAYER STYLE <name> ASIS|WIRE|GRAY [value]
+            LAYER RENAME <old> <new>
+            LAYER DELETE <name> [CONFIRM]
+            LAYER MOVE <shape> <layer>
+            LAYER RESET
+        """
+        args = parts[1:]
+        if not args:
+            return {'command': 'LAYER', 'action': 'LIST'}
+        action = args[0].upper()
+        rest = args[1:]
+
+        def need(n, syntax):
+            if len(rest) != n:
+                raise ValueError(f"Usage: LAYER {syntax}")
+
+        if action in ('LIST', 'RESET'):
+            need(0, action)
+            return {'command': 'LAYER', 'action': action}
+        if action == 'NEW':
+            if len(rest) == 1:
+                return {'command': 'LAYER', 'action': 'NEW', 'name': rest[0],
+                        'where': None, 'ref': None}
+            need(3, "NEW <name> [ABOVE|BELOW <layer>]")
+            where = rest[1].upper()
+            if where not in ('ABOVE', 'BELOW'):
+                raise ValueError("Usage: LAYER NEW <name> [ABOVE|BELOW <layer>]")
+            return {'command': 'LAYER', 'action': 'NEW', 'name': rest[0],
+                    'where': where, 'ref': rest[2]}
+        if action == 'COPY':
+            need(2, "COPY <src> <new>")
+            return {'command': 'LAYER', 'action': 'COPY', 'name': rest[0],
+                    'new_name': rest[1]}
+        if action in ('USE', 'SHOW', 'HIDE', 'LOCK', 'UNLOCK'):
+            need(1, f"{action} <name>")
+            return {'command': 'LAYER', 'action': action, 'name': rest[0]}
+        if action == 'ORDER':
+            syntax = "ORDER <name> TOP|BOTTOM|UP|DOWN|ABOVE <layer>|BELOW <layer>"
+            if len(rest) < 2:
+                raise ValueError(f"Usage: LAYER {syntax}")
+            where = rest[1].upper()
+            if where in ('TOP', 'BOTTOM', 'UP', 'DOWN'):
+                need(2, syntax)
+                ref = None
+            elif where in ('ABOVE', 'BELOW'):
+                need(3, syntax)
+                ref = rest[2]
+            else:
+                raise ValueError(f"Usage: LAYER {syntax}")
+            return {'command': 'LAYER', 'action': 'ORDER', 'name': rest[0],
+                    'where': where, 'ref': ref}
+        if action == 'STYLE':
+            syntax = "STYLE <name> ASIS|WIRE|GRAY [value]"
+            if len(rest) < 2:
+                raise ValueError(f"Usage: LAYER {syntax}")
+            style = rest[1].upper()
+            if style not in ('ASIS', 'WIRE', 'GRAY'):
+                raise ValueError(f"Usage: LAYER {syntax}")
+            if style != 'GRAY':
+                need(2, syntax)
+            elif len(rest) > 3:
+                raise ValueError(f"Usage: LAYER {syntax}")
+            return {'command': 'LAYER', 'action': 'STYLE', 'name': rest[0],
+                    'style': style, 'value': rest[2] if len(rest) == 3 else None}
+        if action == 'RENAME':
+            need(2, "RENAME <old> <new>")
+            return {'command': 'LAYER', 'action': 'RENAME', 'name': rest[0],
+                    'new_name': rest[1]}
+        if action == 'DELETE':
+            if len(rest) == 2 and rest[1].upper() == 'CONFIRM':
+                confirm = True
+            else:
+                need(1, "DELETE <name> [CONFIRM]")
+                confirm = False
+            return {'command': 'LAYER', 'action': 'DELETE', 'name': rest[0],
+                    'confirm': confirm}
+        if action == 'MOVE':
+            need(2, "MOVE <shape> <layer>")
+            return {'command': 'LAYER', 'action': 'MOVE', 'shape': rest[0],
+                    'layer': rest[1]}
+        raise ValueError(
+            f"Unknown LAYER action '{args[0]}'. Use LIST, NEW, COPY, USE, SHOW, HIDE, "
+            "LOCK, UNLOCK, ORDER, STYLE, RENAME, DELETE, MOVE or RESET"
+        )
 
     def _parse_stash(self, parts):
         """Parse STASH command: STASH <shape>"""
