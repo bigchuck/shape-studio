@@ -983,8 +983,8 @@ HELP = {
         'synopsis': 'Cut brush-stroke hollows into a polygon, optionally breaking out',
         'usage': (
             "HOLLOW [<name>] [RIM=min,max] [HOLLOWS=min,max] [WALL=min,max] [SPREAD=s]\n"
-            "       [BREAKOUT=p] [PLUG=p] [GAP=min,max] [ROUGH=px] [ROUGH_SPACING=px]\n"
-            "       [SIMPLIFY=px]\n"
+            "       [ALONG=p] [TILT=lo,hi] [BREAKOUT=p] [PLUG=p] [GAP=min,max]\n"
+            "       [ROUGH=px] [ROUGH_SPACING=px] [SIMPLIFY=px]\n"
             "\n"
             "  name           Polygon to hollow (optional if WORKWITH is set)\n"
             "  RIM            Rim width range, px - varies smoothly along the edge\n"
@@ -995,6 +995,13 @@ HELP = {
             "  SPREAD         Hollow size variation (0-1). 0 = each wall halves\n"
             "                 the piece it cuts, 1 = cuts anywhere from 25-75%\n"
             "                 of the piece; between blends the two\n"
+            "  ALONG          Chance a wall runs along its piece's long axis\n"
+            "                 instead of across it (0-1), scaled by how round\n"
+            "                 the piece is: long thin pieces are still cut\n"
+            "                 across. 0 = always across\n"
+            "  TILT           Wall tilt range off its direction, degrees (0-90),\n"
+            "                 to a random side. A single value t means 0,t.\n"
+            "                 Applies to every wall\n"
             "  BREAKOUT       Chance each hollow breaks out to the outside (0-1).\n"
             "                 At most one break-out per hollow, so the shape\n"
             "                 always stays in one piece\n"
@@ -1018,6 +1025,7 @@ HELP = {
             "  HOLLOW s1 RIM=10,24 HOLLOWS=2,3 BREAKOUT=0.5\n"
             "  HOLLOW s1 HOLLOWS=3 BREAKOUT=1 GAP=15,40\n"
             "  HOLLOW s1 HOLLOWS=3 SPREAD=0.8\n"
+            "  HOLLOW s1 HOLLOWS=4 ALONG=0.7 TILT=10,40\n"
             "  HOLLOW s1 HOLLOWS=4 PLUG=0.5"
         ),
     },

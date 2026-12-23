@@ -355,7 +355,11 @@ def validate_rings(outer, holes):
 # ---------------------------------------------------------------------------
 
 def _principal_axis(pts):
-    """Centroid and unit principal (long) axis of a set of points."""
+    """Centroid, unit principal (long) axis and roundness of a set of points.
+
+    Roundness is the ratio of spread across the long axis to spread along
+    it: 0 for points on a line, 1 for a circle or square.
+    """
     n = len(pts)
     cx = sum(p[0] for p in pts) / n
     cy = sum(p[1] for p in pts) / n
@@ -363,7 +367,10 @@ def _principal_axis(pts):
     syy = sum((p[1] - cy) ** 2 for p in pts)
     sxy = sum((p[0] - cx) * (p[1] - cy) for p in pts)
     angle = 0.5 * math.atan2(2 * sxy, sxx - syy)
-    return cx, cy, math.cos(angle), math.sin(angle)
+    mid = (sxx + syy) / 2
+    rad = math.hypot((sxx - syy) / 2, sxy)
+    roundness = math.sqrt(max(mid - rad, 0) / (mid + rad)) if mid + rad > 0 else 1.0
+    return cx, cy, math.cos(angle), math.sin(angle), roundness
 
 
 def _split_cell(cell, p, d):
@@ -402,7 +409,8 @@ def _sample(mask, step=3):
             if data[y * w + x]]
 
 
-def _walls(region, count, wall_min, wall_max, spread, rng):
+def _walls(region, count, wall_min, wall_max, spread, rng,
+           along=0.0, tilt_min=0.0, tilt_max=25.0):
     """Cut count straight walls of varying width into a hollow region.
 
     The region is split recursively: each wall cuts the largest piece so far
@@ -413,6 +421,12 @@ def _walls(region, count, wall_min, wall_max, spread, rng):
     end on earlier ones. The cut position is an area fraction along the
     axis: the middle blended with a random point by spread (0 = halve the
     piece, 1 = anywhere from 25% to 75%).
+
+    along: chance, scaled by the piece's roundness, that a wall runs along
+        the piece's long axis instead of across it (0 = always across).
+    tilt_min, tilt_max: each wall is tilted by an angle in this range
+        (degrees), to a random side. The defaults draw the same random
+        numbers as before these options existed.
     """
     if count <= 0:
         return region
@@ -435,19 +449,26 @@ def _walls(region, count, wall_min, wall_max, spread, rng):
         if len(pts) < 10:
             break
         pieces.remove(best)
-        cx, cy, ax, ay = _principal_axis(pts)
+        cx, cy, ax, ay, roundness = _principal_axis(pts)
+        # Cutting along the long axis = cutting across the short one
+        if along > 0 and rng.random() < along * roundness:
+            ax, ay = -ay, ax
         proj = sorted((p[0] - cx) * ax + (p[1] - cy) * ay for p in pts)
         q = 0.5 + spread * rng.uniform(-0.25, 0.25)
         s = proj[int(q * (len(proj) - 1))]
         px, py = cx + ax * s, cy + ay * s
-        tilt = math.radians(rng.uniform(-25, 25))
+        if tilt_min <= 0:
+            tilt = rng.uniform(-tilt_max, tilt_max)
+        else:
+            tilt = rng.uniform(tilt_min, tilt_max) * rng.choice((-1, 1))
+        tilt = math.radians(tilt)
         # Wall direction: perpendicular to the axis, tilted
         dx = -ay * math.cos(tilt) - ax * math.sin(tilt)
         dy = ax * math.cos(tilt) - ay * math.sin(tilt)
         nx, ny = -dy, dx
         # Extent of the piece along the wall direction
-        along = [(p[0] - px) * dx + (p[1] - py) * dy for p in pts]
-        t0, t1 = min(along) - 6, max(along) + 6
+        extent = [(p[0] - px) * dx + (p[1] - py) * dy for p in pts]
+        t0, t1 = min(extent) - 6, max(extent) + 6
         w0 = rng.uniform(wall_min, wall_max) / 2
         w1 = rng.uniform(wall_min, wall_max) / 2
         a = (px + dx * t0, py + dy * t0)
@@ -670,7 +691,7 @@ def hollow_polygon(points, params, rng, holes=None):
         params: Dict with rim_min, rim_max, hollows_min, hollows_max,
                 wall_min, wall_max, spread, breakout_prob, gap_min, gap_max,
                 rough, rough_spacing, simplify, wavelength, and optional
-                plug (see plug_holes)
+                plug (see plug_holes), along, tilt_min, tilt_max (see _walls)
         rng: random.Random-like source
 
     Returns:
@@ -696,7 +717,8 @@ def hollow_polygon(points, params, rng, holes=None):
 
     count = rng.randint(params['hollows_min'], params['hollows_max'])
     region = _walls(region, count - 1, params['wall_min'], params['wall_max'],
-                    params['spread'], rng)
+                    params['spread'], rng, params.get('along', 0.0),
+                    params.get('tilt_min', 0.0), params.get('tilt_max', 25.0))
 
     min_area = max(16, int((2 * rim_min) ** 2 / 4))
     comps = label_components(region, min_area)

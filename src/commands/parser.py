@@ -1435,13 +1435,17 @@ class CommandParser:
         """Parse HOLLOW command: HOLLOW [<name>] [KEY=value ...]
 
         Ranges are min,max or a single value:
-            RIM=12,28 HOLLOWS=1,3 WALL=8,20 GAP=12,30
+            RIM=12,28 HOLLOWS=1,3 WALL=8,20 GAP=12,30 TILT=0,25
         Single values:
-            SPREAD=0.3 BREAKOUT=0.3 PLUG=0.5 ROUGH=6 ROUGH_SPACING=40 SIMPLIFY=3
-        The name may be omitted when WORKWITH is set.
+            SPREAD=0.3 ALONG=0.5 BREAKOUT=0.3 PLUG=0.5 ROUGH=6 ROUGH_SPACING=40
+            SIMPLIFY=3
+        A single TILT value t means 0,t. The name may be omitted when
+        WORKWITH is set.
         """
-        ranges = {'RIM': 'rim', 'HOLLOWS': 'hollows', 'WALL': 'wall', 'GAP': 'gap'}
-        singles = {'SPREAD': 'spread', 'BREAKOUT': 'breakout_prob', 'ROUGH': 'rough',
+        ranges = {'RIM': 'rim', 'HOLLOWS': 'hollows', 'WALL': 'wall', 'GAP': 'gap',
+                  'TILT': 'tilt'}
+        singles = {'SPREAD': 'spread', 'ALONG': 'along', 'BREAKOUT': 'breakout_prob',
+                   'ROUGH': 'rough',
                    'ROUGH_SPACING': 'rough_spacing', 'SIMPLIFY': 'simplify',
                    'PLUG': 'plug'}
 
@@ -1460,7 +1464,7 @@ class CommandParser:
             if key in ranges:
                 values = [float(v) for v in val.split(',')]
                 if len(values) == 1:
-                    values = values * 2
+                    values = [0.0] + values if key == 'TILT' else values * 2
                 if len(values) != 2 or values[0] > values[1]:
                     raise ValueError(f"HOLLOW {key} must be min,max or a single value, got '{val}'")
                 base = ranges[key]
@@ -1480,6 +1484,10 @@ class CommandParser:
             raise ValueError("HOLLOW SPREAD must be between 0 and 1")
         if 'plug' in overrides and not 0 <= overrides['plug'] <= 1:
             raise ValueError("HOLLOW PLUG must be between 0 and 1")
+        if 'along' in overrides and not 0 <= overrides['along'] <= 1:
+            raise ValueError("HOLLOW ALONG must be between 0 and 1")
+        if 'tilt_min' in overrides and not 0 <= overrides['tilt_min'] <= overrides['tilt_max'] <= 90:
+            raise ValueError("HOLLOW TILT must be lo,hi degrees with 0 <= lo <= hi <= 90")
 
         return {
             'command': 'HOLLOW',

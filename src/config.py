@@ -304,6 +304,9 @@ class Config:
                 'wall_min': 8.0,          # wall width range between hollows (px)
                 'wall_max': 20.0,
                 'spread': 0.3,            # hollow size variation: 0 = halve each piece, 1 = cut at 25-75%
+                'along': 0.0,             # chance (x piece roundness) a wall runs along the long axis
+                'tilt_min': 0.0,          # wall tilt range off its direction (degrees, random side)
+                'tilt_max': 25.0,
                 'breakout_prob': 0.3,     # per-hollow chance of breaking out (max one each)
                 'plug': 0.0,              # plug k of the holes (left solid), weight plug**k (0 = never)
                 'gap_min': 12.0,          # break-out channel width range (px)
