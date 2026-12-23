@@ -1435,16 +1435,18 @@ class CommandParser:
         """Parse HOLLOW command: HOLLOW [<name>] [KEY=value ...]
 
         Ranges are min,max or a single value:
-            RIM=12,28 HOLLOWS=1,3 WALL=8,20 GAP=12,30 TILT=0,25
+            RIM=12,28 HOLLOWS=1,3 WALL=8,20 GAP=12,30 TILT=0,25 DOOR_GAP=0.2,0.5
         Single values:
-            SPREAD=0.3 ALONG=0.5 BREAKOUT=0.3 PLUG=0.5 ROUGH=6 ROUGH_SPACING=40
-            SIMPLIFY=3
+            SPREAD=0.3 ALONG=0.5 DOOR=0.5 BREAKOUT=0.3 PLUG=0.5 ROUGH=6
+            ROUGH_SPACING=40 SIMPLIFY=3
+        Words: DOOR_POS=any|end|middle
         A single TILT value t means 0,t. The name may be omitted when
         WORKWITH is set.
         """
         ranges = {'RIM': 'rim', 'HOLLOWS': 'hollows', 'WALL': 'wall', 'GAP': 'gap',
-                  'TILT': 'tilt'}
-        singles = {'SPREAD': 'spread', 'ALONG': 'along', 'BREAKOUT': 'breakout_prob',
+                  'TILT': 'tilt', 'DOOR_GAP': 'door_gap'}
+        singles = {'SPREAD': 'spread', 'ALONG': 'along', 'DOOR': 'door',
+                   'BREAKOUT': 'breakout_prob',
                    'ROUGH': 'rough',
                    'ROUGH_SPACING': 'rough_spacing', 'SIMPLIFY': 'simplify',
                    'PLUG': 'plug'}
@@ -1475,6 +1477,10 @@ class CommandParser:
                 overrides[f'{base}_min'], overrides[f'{base}_max'] = values
             elif key in singles:
                 overrides[singles[key]] = float(val)
+            elif key == 'DOOR_POS':
+                if val.lower() not in ('any', 'end', 'middle'):
+                    raise ValueError(f"HOLLOW DOOR_POS must be any, end or middle, got '{val}'")
+                overrides['door_pos'] = val.lower()
             else:
                 raise ValueError(f"HOLLOW: unknown parameter '{key}'")
 
@@ -1488,6 +1494,10 @@ class CommandParser:
             raise ValueError("HOLLOW ALONG must be between 0 and 1")
         if 'tilt_min' in overrides and not 0 <= overrides['tilt_min'] <= overrides['tilt_max'] <= 90:
             raise ValueError("HOLLOW TILT must be lo,hi degrees with 0 <= lo <= hi <= 90")
+        if 'door' in overrides and not 0 <= overrides['door'] <= 1:
+            raise ValueError("HOLLOW DOOR must be between 0 and 1")
+        if 'door_gap_min' in overrides and not 0 < overrides['door_gap_min'] <= overrides['door_gap_max'] < 1:
+            raise ValueError("HOLLOW DOOR_GAP must be fractions of the wall with 0 < min <= max < 1")
 
         return {
             'command': 'HOLLOW',

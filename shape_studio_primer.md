@@ -671,7 +671,7 @@ SAVE myshape
 HOLLOW cuts one or more hollows into a finished polygon, leaving a rim that follows the outline like a brush stroke. The rim width varies smoothly along the edge, and the hollow's own edge is angular and rough.
 
 ```
-HOLLOW [<name>] [RIM=min,max] [HOLLOWS=min,max] [WALL=min,max] [SPREAD=s] [ALONG=p] [TILT=lo,hi] [BREAKOUT=p] [PLUG=p] [GAP=min,max] [ROUGH=px] [ROUGH_SPACING=px] [SIMPLIFY=px]
+HOLLOW [<name>] [RIM=min,max] [HOLLOWS=min,max] [WALL=min,max] [SPREAD=s] [ALONG=p] [TILT=lo,hi] [DOOR=p] [DOOR_GAP=min,max] [DOOR_POS=any|end|middle] [BREAKOUT=p] [PLUG=p] [GAP=min,max] [ROUGH=px] [ROUGH_SPACING=px] [SIMPLIFY=px]
 ```
 
 | Parameter | Default | Meaning |
@@ -682,6 +682,9 @@ HOLLOW [<name>] [RIM=min,max] [HOLLOWS=min,max] [WALL=min,max] [SPREAD=s] [ALONG
 | `SPREAD` | 0.3 | Hollow size variation, 0–1: 0 = each wall halves the piece it cuts, 1 = cuts anywhere from 25–75% of the piece, between blends the two |
 | `ALONG` | 0 | Chance a wall runs along its piece's long axis instead of across it, 0–1, scaled by how round the piece is (0 for a line, 1 for a circle or square), so long thin pieces are still cut across. 0 = always across |
 | `TILT` | 0,25 | Wall tilt range off its direction (degrees, 0–90), to a random side; applies to every wall. A single value t means 0,t. `TILT=90` allows any direction; a lo above 0 keeps walls from being square-on |
+| `DOOR` | 0 | Chance each wall gets a doorway, 0–1: a gap that keeps the two sides one hollow, leaving square-tipped spurs or stubs projecting into it. Doorways mean fewer hollows than `HOLLOWS`, which still counts walls + 1 |
+| `DOOR_GAP` | 0.2,0.5 | Doorway width range as a fraction of the wall's length (0–1). Never narrower than roughening and simplifying could pinch shut |
+| `DOOR_POS` | any | Where the doorway goes: `end` = a single spur, `middle` = two stubs facing each other, `any` = random. Each stub is at least 25% of the wall; if that can't be met the gap moves to an end |
 | `BREAKOUT` | 0.3 | Chance each hollow breaks out to the outside, leaving a gap in the rim |
 | `PLUG` | 0 | Plug some holes, leaving solid chunks, 0–1. Plugging k holes has weight PLUG^k, so low counts are favoured: 0 = never, 1 = any count equally likely. Broken-out hollows are never plugged, and at least one hollow always remains |
 | `GAP` | 12,30 | Break-out channel width range (px) |
@@ -702,6 +705,7 @@ HOLLOW s1 HOLLOWS=2,3 BREAKOUT=0.5
 HOLLOW s1 HOLLOWS=3 BREAKOUT=1 GAP=15,40
 HOLLOW s1 HOLLOWS=3 SPREAD=0.8
 HOLLOW s1 HOLLOWS=4 ALONG=0.7 TILT=10,40
+HOLLOW s1 HOLLOWS=5 DOOR=0.5 DOOR_POS=end
 HOLLOW s1 HOLLOWS=4 PLUG=0.5
 ```
 
@@ -1332,7 +1336,7 @@ INFO PROC dynamic_polygon
 HELP [<command>]
 
 # Hollows (name optional if WORKWITH set)
-HOLLOW [<name>] [RIM=min,max] [HOLLOWS=min,max] [WALL=min,max] [SPREAD=s] [ALONG=p] [TILT=lo,hi] [BREAKOUT=p] [PLUG=p] [GAP=min,max] [ROUGH=px]
+HOLLOW [<name>] [RIM=min,max] [HOLLOWS=min,max] [WALL=min,max] [SPREAD=s] [ALONG=p] [TILT=lo,hi] [DOOR=p] [BREAKOUT=p] [PLUG=p] [GAP=min,max] [ROUGH=px]
 UNHOLLOW [<name>]                       # back to the solid outline
 
 # Grid (included in SAVE output; GRID OFF for a clean PNG)

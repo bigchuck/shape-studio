@@ -983,7 +983,8 @@ HELP = {
         'synopsis': 'Cut brush-stroke hollows into a polygon, optionally breaking out',
         'usage': (
             "HOLLOW [<name>] [RIM=min,max] [HOLLOWS=min,max] [WALL=min,max] [SPREAD=s]\n"
-            "       [ALONG=p] [TILT=lo,hi] [BREAKOUT=p] [PLUG=p] [GAP=min,max]\n"
+            "       [ALONG=p] [TILT=lo,hi] [DOOR=p] [DOOR_GAP=min,max]\n"
+            "       [DOOR_POS=any|end|middle] [BREAKOUT=p] [PLUG=p] [GAP=min,max]\n"
             "       [ROUGH=px] [ROUGH_SPACING=px] [SIMPLIFY=px]\n"
             "\n"
             "  name           Polygon to hollow (optional if WORKWITH is set)\n"
@@ -1002,6 +1003,15 @@ HELP = {
             "  TILT           Wall tilt range off its direction, degrees (0-90),\n"
             "                 to a random side. A single value t means 0,t.\n"
             "                 Applies to every wall\n"
+            "  DOOR           Chance each wall gets a doorway (0-1): a gap that\n"
+            "                 keeps the two sides one hollow, leaving square-\n"
+            "                 tipped spurs or stubs. Doorways mean fewer hollows\n"
+            "                 than HOLLOWS (it still counts walls + 1)\n"
+            "  DOOR_GAP       Doorway width range, fraction of the wall's length\n"
+            "                 (0-1). Never narrower than roughening can pinch\n"
+            "  DOOR_POS       any = random, end = one spur, middle = two stubs.\n"
+            "                 Stubs are at least 25% of the wall, else the gap\n"
+            "                 moves to an end\n"
             "  BREAKOUT       Chance each hollow breaks out to the outside (0-1).\n"
             "                 At most one break-out per hollow, so the shape\n"
             "                 always stays in one piece\n"
@@ -1026,6 +1036,7 @@ HELP = {
             "  HOLLOW s1 HOLLOWS=3 BREAKOUT=1 GAP=15,40\n"
             "  HOLLOW s1 HOLLOWS=3 SPREAD=0.8\n"
             "  HOLLOW s1 HOLLOWS=4 ALONG=0.7 TILT=10,40\n"
+            "  HOLLOW s1 HOLLOWS=5 DOOR=0.5 DOOR_GAP=0.2,0.5\n"
             "  HOLLOW s1 HOLLOWS=4 PLUG=0.5"
         ),
     },

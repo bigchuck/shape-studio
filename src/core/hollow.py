@@ -15,7 +15,8 @@ vectors:
     3. Hollow = pixels deeper than a smoothly varying rim width.
     4. Walls: straight bands of varying width, each cutting the largest
        piece so far across its own principal axis, so walls run in varied
-       directions; connected pieces are the hollows.
+       directions; connected pieces are the hollows. A doorway wall leaves
+       a gap, so the hollow it would split stays one hollow with spurs.
     5. Trace each hollow's outline along pixel edges, simplify it to a few
        angular points, and roughen it with small angular jogs kept inside
        an allowed region (rim and walls never drop below a floor).
@@ -409,8 +410,78 @@ def _sample(mask, step=3):
             if data[y * w + x]]
 
 
+_STUB_MIN = 0.25     # a doorway stub is at least this fraction of its wall
+
+
+def _door_segments(mask, px, py, dx, dy, t0, t1, gap_frac, gap_floor, pos, rng):
+    """Parts of a wall to keep when it gets a doorway.
+
+    The doorway is a gap of gap_frac of the wall's length (at least
+    gap_floor px) where the wall's centre line runs through the piece.
+    pos 'end' puts it at one end, leaving a single spur; 'middle' leaves
+    two stubs; 'any' places it at random. Every kept stub is at least
+    _STUB_MIN of the wall; where that can't be met the gap moves to an end,
+    and a wall too short for any stub is left out.
+
+    Returns:
+        List of (ta, tb) ranges along the centre line to draw
+    """
+    data, w, h = mask.tobytes(), mask.size[0], mask.size[1]
+    inside = []
+    t = t0
+    while t <= t1:
+        x, y = int(px + dx * t), int(py + dy * t)
+        if 0 <= x < w and 0 <= y < h and data[y * w + x]:
+            inside.append(t)
+        t += 1.0
+    if not inside:
+        return [(t0, t1)]
+    lo, hi = inside[0], inside[-1]
+    length = hi - lo
+    gap = max(gap_frac * length, gap_floor)
+    stub = _STUB_MIN * length
+    if gap > length - stub:
+        return []
+    mode = pos
+    if mode == 'any':
+        g0 = rng.uniform(lo, hi - gap)
+        if g0 - lo < stub or hi - (g0 + gap) < stub:
+            mode = 'end'
+        else:
+            return [(t0, g0), (g0 + gap, t1)]
+    if mode == 'middle':
+        if length - gap < 2 * stub:
+            mode = 'end'
+        else:
+            g0 = rng.uniform(lo + stub, hi - stub - gap)
+            return [(t0, g0), (g0 + gap, t1)]
+    if rng.random() < 0.5:
+        return [(lo + gap, t1)]
+    return [(t0, hi - gap)]
+
+
+def _drop_islands(region, original, wall_px):
+    """Open wall bits that touch neither rim nor outside back into the hollow.
+
+    A wall that ends in other walls' doorways at both ends would float
+    inside the hollow, which a ring with holes cannot describe.
+    """
+    wall_px = ImageChops.multiply(wall_px, original)
+    box = wall_px.getbbox()
+    if not box:
+        return region
+    outside = original.point(lambda v: 0 if v else 255)
+    for comp in label_components(wall_px.crop(box), 1):
+        comp_mask = Image.new('L', region.size, 0)
+        ImageDraw.Draw(comp_mask).point([(x + box[0], y + box[1]) for x, y in comp], fill=255)
+        if not ImageChops.multiply(_dilate(comp_mask, 1), outside).getbbox():
+            region = ImageChops.lighter(region, comp_mask)
+    return region
+
+
 def _walls(region, count, wall_min, wall_max, spread, rng,
-           along=0.0, tilt_min=0.0, tilt_max=25.0):
+           along=0.0, tilt_min=0.0, tilt_max=25.0,
+           door=0.0, door_gap=(0.2, 0.5), door_pos='any', gap_floor=0.0):
     """Cut count straight walls of varying width into a hollow region.
 
     The region is split recursively: each wall cuts the largest piece so far
@@ -427,12 +498,20 @@ def _walls(region, count, wall_min, wall_max, spread, rng,
     tilt_min, tilt_max: each wall is tilted by an angle in this range
         (degrees), to a random side. The defaults draw the same random
         numbers as before these options existed.
+    door: chance each wall gets a doorway (see _door_segments), so the
+        hollow it would split stays one hollow. The wall still splits the
+        piece for later walls. Doorway tips are square.
+    door_gap: (min, max) doorway width as a fraction of the wall's length
+    door_pos: 'any', 'end' (one spur) or 'middle' (two stubs)
+    gap_floor: narrowest doorway, px, so roughening can't pinch it shut
     """
     if count <= 0:
         return region
     box = region.getbbox()
     if not box:
         return region
+    original = region
+    wall_px = None
 
     def piece(cell):
         cell_mask = Image.new('L', region.size, 0)
@@ -471,17 +550,31 @@ def _walls(region, count, wall_min, wall_max, spread, rng,
         t0, t1 = min(extent) - 6, max(extent) + 6
         w0 = rng.uniform(wall_min, wall_max) / 2
         w1 = rng.uniform(wall_min, wall_max) / 2
-        a = (px + dx * t0, py + dy * t0)
-        b = (px + dx * t1, py + dy * t1)
+        segments = [(t0, t1)]
+        if door > 0 and rng.random() < door:
+            segments = _door_segments(mask, px, py, dx, dy, t0, t1,
+                                      rng.uniform(*door_gap), gap_floor, door_pos, rng)
         # The wall is clipped to this cell, never reaching other pieces
         wall = Image.new('L', region.size, 0)
-        ImageDraw.Draw(wall).polygon(
-            [(a[0] + nx * w0, a[1] + ny * w0), (b[0] + nx * w1, b[1] + ny * w1),
-             (b[0] - nx * w1, b[1] - ny * w1), (a[0] - nx * w0, a[1] - ny * w0)], fill=255)
-        region = ImageChops.subtract(region, ImageChops.multiply(wall, cell_mask))
+        draw = ImageDraw.Draw(wall)
+        for ta, tb in segments:
+            # Width tapers along the whole wall; a doorway leaves square tips
+            wa = w0 if ta == t0 else w0 + (w1 - w0) * (ta - t0) / (t1 - t0)
+            wb = w1 if tb == t1 else w0 + (w1 - w0) * (tb - t0) / (t1 - t0)
+            a = (px + dx * ta, py + dy * ta)
+            b = (px + dx * tb, py + dy * tb)
+            draw.polygon(
+                [(a[0] + nx * wa, a[1] + ny * wa), (b[0] + nx * wb, b[1] + ny * wb),
+                 (b[0] - nx * wb, b[1] - ny * wb), (a[0] - nx * wa, a[1] - ny * wa)], fill=255)
+        cut = ImageChops.multiply(wall, cell_mask)
+        region = ImageChops.subtract(region, cut)
+        if door > 0:
+            wall_px = cut if wall_px is None else ImageChops.lighter(wall_px, cut)
         for half in _split_cell(cell, (px, py), (dx, dy)):
             if len(half) >= 3:
                 pieces.append(piece(half))
+    if wall_px is not None:
+        region = _drop_islands(region, original, wall_px)
     return region
 
 
@@ -691,7 +784,8 @@ def hollow_polygon(points, params, rng, holes=None):
         params: Dict with rim_min, rim_max, hollows_min, hollows_max,
                 wall_min, wall_max, spread, breakout_prob, gap_min, gap_max,
                 rough, rough_spacing, simplify, wavelength, and optional
-                plug (see plug_holes), along, tilt_min, tilt_max (see _walls)
+                plug (see plug_holes), along, tilt_min, tilt_max, door,
+                door_gap_min, door_gap_max, door_pos (see _walls)
         rng: random.Random-like source
 
     Returns:
@@ -718,7 +812,11 @@ def hollow_polygon(points, params, rng, holes=None):
     count = rng.randint(params['hollows_min'], params['hollows_max'])
     region = _walls(region, count - 1, params['wall_min'], params['wall_max'],
                     params['spread'], rng, params.get('along', 0.0),
-                    params.get('tilt_min', 0.0), params.get('tilt_max', 25.0))
+                    params.get('tilt_min', 0.0), params.get('tilt_max', 25.0),
+                    params.get('door', 0.0),
+                    (params.get('door_gap_min', 0.2), params.get('door_gap_max', 0.5)),
+                    params.get('door_pos', 'any'),
+                    2 * (rough + params['simplify']) + 6)
 
     min_area = max(16, int((2 * rim_min) ** 2 / 4))
     comps = label_components(region, min_area)

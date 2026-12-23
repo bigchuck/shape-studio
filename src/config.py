@@ -307,6 +307,10 @@ class Config:
                 'along': 0.0,             # chance (x piece roundness) a wall runs along the long axis
                 'tilt_min': 0.0,          # wall tilt range off its direction (degrees, random side)
                 'tilt_max': 25.0,
+                'door': 0.0,              # chance a wall gets a doorway (gap), leaving spurs / stubs
+                'door_gap_min': 0.2,      # doorway width range, fraction of the wall's length
+                'door_gap_max': 0.5,
+                'door_pos': 'any',        # any | end (one spur) | middle (two stubs)
                 'breakout_prob': 0.3,     # per-hollow chance of breaking out (max one each)
                 'plug': 0.0,              # plug k of the holes (left solid), weight plug**k (0 = never)
                 'gap_min': 12.0,          # break-out channel width range (px)
