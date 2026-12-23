@@ -13,8 +13,9 @@ vectors:
     2. Depth map: repeated erosion, alternating square and cross kernels
        (an octagonal approximation of distance from the outline).
     3. Hollow = pixels deeper than a smoothly varying rim width.
-    4. Walls: straight bands of varying width cut across the hollow
-       region to make several hollows; connected pieces are the hollows.
+    4. Walls: straight bands of varying width, each cutting the largest
+       piece so far across its own principal axis, so walls run in varied
+       directions; connected pieces are the hollows.
     5. Trace each hollow's outline along pixel edges, simplify it to a few
        angular points, and roughen it with small angular jogs kept inside
        an allowed region (rim and walls never drop below a floor).
@@ -353,38 +354,90 @@ def validate_rings(outer, holes):
 # Hollow construction
 # ---------------------------------------------------------------------------
 
-def _walls(region, count, wall_min, wall_max, spread, rng):
-    """Cut count straight walls of varying width across a hollow region.
-
-    Walls run roughly across the region's principal axis, each tilted at
-    random and tapering from one end to the other. Positions are area
-    fractions along the axis: evenly spaced blended with sorted random cut
-    points by spread (0 = equal hollows, 1 = fully random sizes).
-    """
-    if count <= 0:
-        return region
-    w, h = region.size
-    data = region.tobytes()
-    step = 3
-    pts = [(x, y) for y in range(0, h, step) for x in range(0, w, step) if data[y * w + x]]
-    if len(pts) < 10:
-        return region
-    cx = sum(p[0] for p in pts) / len(pts)
-    cy = sum(p[1] for p in pts) / len(pts)
+def _principal_axis(pts):
+    """Centroid and unit principal (long) axis of a set of points."""
+    n = len(pts)
+    cx = sum(p[0] for p in pts) / n
+    cy = sum(p[1] for p in pts) / n
     sxx = sum((p[0] - cx) ** 2 for p in pts)
     syy = sum((p[1] - cy) ** 2 for p in pts)
     sxy = sum((p[0] - cx) * (p[1] - cy) for p in pts)
     angle = 0.5 * math.atan2(2 * sxy, sxx - syy)
-    ax, ay = math.cos(angle), math.sin(angle)
-    proj = sorted((p[0] - cx) * ax + (p[1] - cy) * ay for p in pts)
+    return cx, cy, math.cos(angle), math.sin(angle)
 
-    region = region.copy()
-    draw = ImageDraw.Draw(region)
-    # Both sequences are increasing, so the blend keeps walls in order
-    cuts = sorted(rng.random() for _ in range(count))
-    for k in range(1, count + 1):
-        q = (1 - spread) * k / (count + 1) + spread * cuts[k - 1]
-        q = min(max(q, 0.05), 0.95)
+
+def _split_cell(cell, p, d):
+    """Split a convex polygon by the line through p along d.
+
+    Returns:
+        (left, right) polygons, either possibly empty
+    """
+    def side(v):
+        return d[0] * (v[1] - p[1]) - d[1] * (v[0] - p[0])
+
+    left, right = [], []
+    n = len(cell)
+    for i in range(n):
+        u, v = cell[i], cell[(i + 1) % n]
+        su, sv = side(u), side(v)
+        (left if su >= 0 else right).append(u)
+        if (su >= 0) != (sv >= 0):
+            t = su / (su - sv)
+            x = (u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t)
+            left.append(x)
+            right.append(x)
+    return left, right
+
+
+def _sample(mask, step=3):
+    """Pixels of a binary mask on a step grid."""
+    box = mask.getbbox()
+    if not box:
+        return []
+    bx, by = box[0], box[1]
+    crop = mask.crop(box)
+    w, h = crop.size
+    data = crop.tobytes()
+    return [(x + bx, y + by) for y in range(0, h, step) for x in range(0, w, step)
+            if data[y * w + x]]
+
+
+def _walls(region, count, wall_min, wall_max, spread, rng):
+    """Cut count straight walls of varying width into a hollow region.
+
+    The region is split recursively: each wall cuts the largest piece so far
+    across that piece's own principal axis, tilted at random and tapering
+    from one end to the other. Since every piece has its own axis, the walls
+    run in varied directions. Pieces are convex cells bounded by earlier
+    walls' centre lines, and a wall is clipped to its cell, so later walls
+    end on earlier ones. The cut position is an area fraction along the
+    axis: the middle blended with a random point by spread (0 = halve the
+    piece, 1 = anywhere from 25% to 75%).
+    """
+    if count <= 0:
+        return region
+    box = region.getbbox()
+    if not box:
+        return region
+
+    def piece(cell):
+        cell_mask = Image.new('L', region.size, 0)
+        ImageDraw.Draw(cell_mask).polygon(cell, fill=255)
+        mask = ImageChops.multiply(region, cell_mask)
+        return [mask.histogram()[255], cell, cell_mask, mask]
+
+    x0, y0, x1, y1 = box[0] - 2, box[1] - 2, box[2] + 2, box[3] + 2
+    pieces = [piece([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])]
+    for _ in range(count):
+        best = max(pieces, key=lambda pc: pc[0])
+        area, cell, cell_mask, mask = best
+        pts = _sample(mask)
+        if len(pts) < 10:
+            break
+        pieces.remove(best)
+        cx, cy, ax, ay = _principal_axis(pts)
+        proj = sorted((p[0] - cx) * ax + (p[1] - cy) * ay for p in pts)
+        q = 0.5 + spread * rng.uniform(-0.25, 0.25)
         s = proj[int(q * (len(proj) - 1))]
         px, py = cx + ax * s, cy + ay * s
         tilt = math.radians(rng.uniform(-25, 25))
@@ -392,16 +445,22 @@ def _walls(region, count, wall_min, wall_max, spread, rng):
         dx = -ay * math.cos(tilt) - ax * math.sin(tilt)
         dy = ax * math.cos(tilt) - ay * math.sin(tilt)
         nx, ny = -dy, dx
-        # Extent of the region along the wall direction
+        # Extent of the piece along the wall direction
         along = [(p[0] - px) * dx + (p[1] - py) * dy for p in pts]
-        t0, t1 = min(along) - 4, max(along) + 4
+        t0, t1 = min(along) - 6, max(along) + 6
         w0 = rng.uniform(wall_min, wall_max) / 2
         w1 = rng.uniform(wall_min, wall_max) / 2
         a = (px + dx * t0, py + dy * t0)
         b = (px + dx * t1, py + dy * t1)
-        draw.polygon([(a[0] + nx * w0, a[1] + ny * w0), (b[0] + nx * w1, b[1] + ny * w1),
-                      (b[0] - nx * w1, b[1] - ny * w1), (a[0] - nx * w0, a[1] - ny * w0)],
-                     fill=0)
+        # The wall is clipped to this cell, never reaching other pieces
+        wall = Image.new('L', region.size, 0)
+        ImageDraw.Draw(wall).polygon(
+            [(a[0] + nx * w0, a[1] + ny * w0), (b[0] + nx * w1, b[1] + ny * w1),
+             (b[0] - nx * w1, b[1] - ny * w1), (a[0] - nx * w0, a[1] - ny * w0)], fill=255)
+        region = ImageChops.subtract(region, ImageChops.multiply(wall, cell_mask))
+        for half in _split_cell(cell, (px, py), (dx, dy)):
+            if len(half) >= 3:
+                pieces.append(piece(half))
     return region
 
 

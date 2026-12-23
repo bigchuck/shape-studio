@@ -303,7 +303,7 @@ class Config:
                 'hollows_max': 1,
                 'wall_min': 8.0,          # wall width range between hollows (px)
                 'wall_max': 20.0,
-                'spread': 0.3,            # hollow size variation: 0 = equal, 1 = fully random
+                'spread': 0.3,            # hollow size variation: 0 = halve each piece, 1 = cut at 25-75%
                 'breakout_prob': 0.3,     # per-hollow chance of breaking out (max one each)
                 'plug': 0.0,              # plug k of the holes (left solid), weight plug**k (0 = never)
                 'gap_min': 12.0,          # break-out channel width range (px)
